@@ -1,4 +1,4 @@
-name: CI Gate
+name: Reusable CI Gate
 
 on:
   workflow_call:
