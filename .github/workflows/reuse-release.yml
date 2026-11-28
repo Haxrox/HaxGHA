@@ -47,7 +47,7 @@ jobs:
           case "${BUMP}" in
             major|minor|patch) ;;
             *)
-              echo "::error::Invalid bump '${BUMP}'. Must be one of: major, minor, patch."
+              echo "::error::Invalid bump \'${BUMP}\'. Must be one of: major, minor, patch."
               exit 1
               ;;
           esac
