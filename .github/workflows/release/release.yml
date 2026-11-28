@@ -1,0 +1,150 @@
+name: Reusable Release
+
+on:
+  workflow_call:
+    inputs:
+      version-prefix:
+        description: "Tag prefix before major.minor.patch (e.g. 'ci-gate/v' or 'v')"
+        type: string
+        required: true
+      bump:
+        description: "Version increment type: major, minor, or patch"
+        type: string
+        required: true
+      ref:
+        description: "Commit SHA or branch/tag to release (defaults to calling workflow SHA)"
+        type: string
+        required: false
+        default: ""
+      generate-notes:
+        description: "Whether GitHub should auto-generate release notes"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Validate inputs and compute next version
+        id: version
+        shell: bash
+        env:
+          PREFIX: ${{ inputs.version-prefix }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+
+          case "${BUMP}" in
+            major|minor|patch) ;;
+            *)
+              echo "::error::Invalid bump '${BUMP}'. Must be one of: major, minor, patch."
+              exit 1
+              ;;
+          esac
+
+          # Fetch all tags from remote to ensure accurate semver lookup
+          git fetch --tags --force origin
+
+          # Match tags like <prefix>1.2.3 (e.g. ci-gate/v1.2.3 or v1.2.3)
+          ESCAPED_PREFIX=$(printf '%s' "${PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
+          LATEST_TAG=$(git tag -l "${PREFIX}[0-9]*.[0-9]*.[0-9]*" \
+            | grep -E "^${ESCAPED_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" \
+            | sort -V \
+            | tail -n 1 || true)
+
+          if [[ -z "${LATEST_TAG}" ]]; then
+            MAJOR=0
+            MINOR=0
+            PATCH=0
+          else
+            SEMVER="${LATEST_TAG#${PREFIX}}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${SEMVER}"
+          fi
+
+          case "${BUMP}" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
+          esac
+
+          NEW_TAG="${PREFIX}${MAJOR}.${MINOR}.${PATCH}"
+          MAJOR_TAG="${PREFIX}${MAJOR}"
+          TARGET_SHA=$(git rev-parse HEAD)
+
+          echo "Previous tag: ${LATEST_TAG:-<none>}"
+          echo "New tag:      ${NEW_TAG}"
+          echo "Major tag:    ${MAJOR_TAG}"
+          echo "Target SHA:   ${TARGET_SHA}"
+
+          {
+            echo "new-tag=${NEW_TAG}"
+            echo "major-tag=${MAJOR_TAG}"
+            echo "target-sha=${TARGET_SHA}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Create version tag and update major tag
+        shell: bash
+        env:
+          NEW_TAG: ${{ steps.version.outputs.new-tag }}
+          MAJOR_TAG: ${{ steps.version.outputs.major-tag }}
+          TARGET_SHA: ${{ steps.version.outputs.target-sha }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse -q --verify "refs/tags/${NEW_TAG}" >/dev/null; then
+            echo "::error::Tag '${NEW_TAG}' already exists."
+            exit 1
+          fi
+
+          git tag -a "${NEW_TAG}" "${TARGET_SHA}" -m "Release ${NEW_TAG}"
+          git push origin "refs/tags/${NEW_TAG}"
+
+          # Move floating major tag (e.g. ci-gate/v1) to point to the latest release in that major line
+          git tag -fa "${MAJOR_TAG}" "${TARGET_SHA}" -m "Update ${MAJOR_TAG} to ${NEW_TAG}"
+          git push --force origin "refs/tags/${MAJOR_TAG}"
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.version.outputs.new-tag }}
+          TARGET_SHA: ${{ steps.version.outputs.target-sha }}
+          GEN_NOTES: ${{ inputs.generate-notes }}
+        run: |
+          set -euo pipefail
+
+          args=(
+            release create "${NEW_TAG}"
+            --target "${TARGET_SHA}"
+            --title "${NEW_TAG}"
+          )
+
+          if [[ "${GEN_NOTES}" == "true" ]]; then
+            args+=(--generate-notes)
+          else
+            args+=(--notes "Release ${NEW_TAG}")
+          fi
+
+          gh "${args[@]}"

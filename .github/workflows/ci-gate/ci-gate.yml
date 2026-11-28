@@ -1,0 +1,51 @@
+name: CI Gate
+
+on:
+  workflow_call:
+    inputs:
+      job-results:
+        description: "JSON object of upstream job results (e.g. toJSON(needs))"
+        type: string
+        required: true
+
+jobs:
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verify all CI jobs succeeded
+        shell: bash
+        env:
+          RESULTS_JSON: ${{ inputs.job-results }}
+        run: |
+          set -euo pipefail
+
+          FAILED=0
+          SUMMARY="## CI Gate Report"$'\n\n'"| Check | Status |"$'\n'"|---|---|"
+
+          while IFS=$'\t' read -r job_key result; do
+            case "${result}" in
+              success)
+                echo "::notice title=CI Gate::✅ ${job_key}: ${result}"
+                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ✅ ${result} |"
+                ;;
+              skipped)
+                echo "::warning title=CI Gate::⏭️ ${job_key}: skipped"
+                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ⏭️ skipped |"
+                ;;
+              *)
+                echo "::error title=CI Gate::❌ ${job_key}: ${result}"
+                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ❌ ${result} |"
+                FAILED=1
+                ;;
+            esac
+          done < <(printf '%s\n' "${RESULTS_JSON}" | jq -r 'to_entries[] | [.key, (.value.result // "unknown")] | @tsv')
+
+          printf '%s\n' "${SUMMARY}" >> "${GITHUB_STEP_SUMMARY}"
+
+          if [[ "${FAILED}" -ne 0 ]]; then
+            echo "CI Gate failed because one or more upstream jobs did not succeed."
+            exit 1
+          fi

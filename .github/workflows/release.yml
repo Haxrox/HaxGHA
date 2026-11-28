@@ -1,0 +1,67 @@
+name: Release Action or Workflow
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to release"
+        type: choice
+        required: true
+        options:
+          - ci-gate
+          - release
+      release_type:
+        description: "Version increment"
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      ref:
+        description: "Optional commit SHA, branch, or tag to release (defaults to HEAD)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-target:
+    runs-on: ubuntu-latest
+    outputs:
+      version-prefix: ${{ steps.prefix.outputs.value }}
+    steps:
+      - name: Map release target to tag prefix
+        id: prefix
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+
+          case "${TARGET}" in
+            ci-gate)
+              PREFIX="ci-gate/v"
+              ;;
+            release)
+              PREFIX="release/v"
+              ;;
+            *)
+              echo "::error::Unsupported release target: '${TARGET}'"
+              exit 1
+              ;;
+          esac
+
+          echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
+
+  release:
+    needs: resolve-target
+    uses: ./.github/workflows/release.yml
+    with:
+      version-prefix: ${{ needs.resolve-target.outputs.version-prefix }}
+      bump: ${{ inputs.release_type }}
+      ref: ${{ inputs.ref }}
+    secrets: inherit
