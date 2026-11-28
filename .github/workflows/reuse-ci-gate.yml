@@ -1,288 +1,102 @@
-name: Reusable Release
+name: Reusable CI Gate
 
 on:
   workflow_call:
     inputs:
-      version-prefix:
-        description: "Optional tag prefix before version (e.g. 'ci-gate' or '')"
-        type: string
-        required: false
-        default: ""
-      version-separator:
-        description: "Separator between prefix and version ('/' or '-')"
-        type: string
-        required: false
-        default: "-"
-      bump:
-        description: "Version increment type: major, minor, or patch"
+      job-results:
+        description: "JSON object of upstream job results (e.g. toJSON(needs))"
         type: string
         required: true
-      ref:
-        description: "Commit SHA or branch/tag to release (defaults to calling workflow SHA)"
-        type: string
-        required: false
-        default: ""
-      generate-notes:
-        description: "Whether GitHub should auto-generate release notes"
-        type: boolean
-        required: false
-        default: true
-    outputs:
-      tag-increment:
-        description: "Version transition (e.g. v1.0.0 -> v1.0.1)"
-        value: ${{ jobs.release.outputs.tag-increment }}
-      new-tag:
-        description: "Newly created version tag"
-        value: ${{ jobs.release.outputs.new-tag }}
-      major-tag:
-        description: "Updated floating major tag"
-        value: ${{ jobs.release.outputs.major-tag }}
-      commit-sha:
-        description: "Target git commit SHA tagged for the release"
-        value: ${{ jobs.release.outputs.commit-sha }}
-      commit-url:
-        description: "URL to the git commit"
-        value: ${{ jobs.release.outputs.commit-url }}
-      tag-url:
-        description: "URL to the release tag page"
-        value: ${{ jobs.release.outputs.tag-url }}
-      release-url:
-        description: "URL to the created GitHub Release"
-        value: ${{ jobs.release.outputs.release-url }}
-      action-url:
-        description: "URL to the GitHub Actions workflow run"
-        value: ${{ jobs.release.outputs.action-url }}
-
-permissions:
-  contents: write
 
 jobs:
-  release:
-    name: Release ${{ inputs.version-prefix }}${{ inputs.bump }}
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    outputs:
-      tag-increment: ${{ steps.compute-version.outputs.tag-increment }}
-      new-tag: ${{ steps.compute-version.outputs.new-tag }}
-      major-tag: ${{ steps.compute-version.outputs.major-tag }}
-      commit-sha: ${{ steps.compute-version.outputs.target-sha }}
-      commit-url: ${{ steps.compute-version.outputs.commit-url }}
-      tag-url: ${{ steps.compute-version.outputs.tag-url }}
-      release-url: ${{ steps.create-release.outputs.release-url }}
-      action-url: ${{ steps.emit-annotations.outputs.action-url }}
+    permissions: {}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          ref: ${{ inputs.ref || github.sha }}
-
-      - name: Validate inputs
-        id: validate-inputs
+      - name: Verify all CI jobs succeeded
         shell: bash
         env:
-          RAW_PREFIX: ${{ inputs.version-prefix }}
-          SEPARATOR: ${{ inputs.version-separator }}
-          BUMP: ${{ inputs.bump }}
+          RESULTS_JSON: ${{ inputs.job-results }}
         run: |
           set -euo pipefail
 
-          case "${BUMP}" in
-            major|minor|patch) ;;
-            *)
-              printf '::error::Invalid bump '\''%s'\''. Must be one of: major, minor, patch.\n' "${BUMP}"
-              exit 1
-              ;;
-          esac
+          START_EPOCH=$(date -u +%s)
+          START_TIME_UTC=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          START_TIME_PCT=$(TZ="America/Vancouver" date +"%Y-%m-%d %H:%M:%S %Z")
 
-          case "${SEPARATOR}" in
-            /|-) ;;
-            *)
-              printf '::error::Invalid version-separator '\''%s'\''. Must be '\''/'\'' or '\''-'\''.\n' "${SEPARATOR}"
-              exit 1
-              ;;
-          esac
+          FAILED=0
+          ROWS=""
 
-          if [[ -n "${RAW_PREFIX}" ]]; then
-            PREFIX="${RAW_PREFIX}${SEPARATOR}"
-          else
-            PREFIX=""
-          fi
+          while IFS=$'\t' read -r job_key result; do
+            case "${result}" in
+              success)
+                printf '::notice title=CI Gate::✅ %s: %s\n' "${job_key}" "${result}"
+                STATUS_BADGE="✅ ${result}"
+                ;;
+              skipped)
+                printf '::warning title=CI Gate::⏭️ %s: skipped\n' "${job_key}"
+                STATUS_BADGE="⏭️ skipped"
+                ;;
+              *)
+                printf '::error title=CI Gate::❌ %s: %s\n' "${job_key}" "${result}"
+                STATUS_BADGE="❌ ${result}"
+                FAILED=$((FAILED + 1))
+                ;;
+            esac
 
-          FULL_PREFIX="${PREFIX}v"
-
-          printf 'Validated bump:        %s\n' "${BUMP}"
-          printf 'Validated separator:   %s\n' "${SEPARATOR}"
-          printf 'Resolved full prefix:  %s\n' "${FULL_PREFIX}"
-
-          printf 'full-prefix=%s\n' "${FULL_PREFIX}" >> "${GITHUB_OUTPUT}"
-
-      - name: Compute next version
-        id: compute-version
-        shell: bash
-        env:
-          FULL_PREFIX: ${{ steps.validate-inputs.outputs.full-prefix }}
-          BUMP: ${{ inputs.bump }}
-          SERVER_URL: ${{ github.server_url }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          git fetch --tags --force origin
-
-          # shellcheck disable=SC2016
-          ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
-          LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
-            | grep -E "^${ESCAPED_FULL_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" \
-            | sort -V \
-            | tail -n 1 || true)
-
-          if [[ -z "${LATEST_TAG}" ]]; then
-            MAJOR=1
-            MINOR=0
-            PATCH=0
-            PREV_LABEL="<none>"
-          else
-            SEMVER="${LATEST_TAG#"${FULL_PREFIX}"}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "${SEMVER}"
-            PREV_LABEL="${LATEST_TAG}"
-          fi
-
-          case "${BUMP}" in
-            major)
-              MAJOR=$((MAJOR + 1))
-              MINOR=0
-              PATCH=0
-              ;;
-            minor)
-              MINOR=$((MINOR + 1))
-              PATCH=0
-              ;;
-            patch)
-              PATCH=$((PATCH + 1))
-              ;;
-          esac
-
-          NEW_TAG="${FULL_PREFIX}${MAJOR}.${MINOR}.${PATCH}"
-          MAJOR_TAG="${FULL_PREFIX}${MAJOR}"
-          TARGET_SHA=$(git rev-parse HEAD)
-          TAG_INCREMENT="${PREV_LABEL} -> ${NEW_TAG}"
-          COMMIT_URL="${SERVER_URL}/${REPO}/commit/${TARGET_SHA}"
-          TAG_URL="${SERVER_URL}/${REPO}/releases/tag/${NEW_TAG}"
-
-          printf 'Previous tag:   %s\n' "${PREV_LABEL}"
-          printf 'New tag:        %s\n' "${NEW_TAG}"
-          printf 'Tag increment:  %s\n' "${TAG_INCREMENT}"
-          printf 'Major tag:      %s\n' "${MAJOR_TAG}"
-          printf 'Target SHA:     %s\n' "${TARGET_SHA}"
-          printf 'Commit URL:     %s\n' "${COMMIT_URL}"
-          printf 'Tag URL:        %s\n' "${TAG_URL}"
-
-          {
-            printf 'prev-tag=%s\n' "${PREV_LABEL}"
-            printf 'new-tag=%s\n' "${NEW_TAG}"
-            printf 'major-tag=%s\n' "${MAJOR_TAG}"
-            printf 'target-sha=%s\n' "${TARGET_SHA}"
-            printf 'tag-increment=%s\n' "${TAG_INCREMENT}"
-            printf 'commit-url=%s\n' "${COMMIT_URL}"
-            printf 'tag-url=%s\n' "${TAG_URL}"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Create version tag and update major tag
-        shell: bash
-        env:
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
-        run: |
-          set -euo pipefail
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if git rev-parse -q --verify "refs/tags/${NEW_TAG}" >/dev/null; then
-            printf '::error::Tag '\''%s'\'' already exists.\n' "${NEW_TAG}"
-            exit 1
-          fi
-
-          git tag -a "${NEW_TAG}" "${TARGET_SHA}" -m "Release ${NEW_TAG}"
-          git push origin "refs/tags/${NEW_TAG}"
-
-          git tag -fa "${MAJOR_TAG}" "${TARGET_SHA}" -m "Update ${MAJOR_TAG} to ${NEW_TAG}"
-          git push --force origin "refs/tags/${MAJOR_TAG}"
-
-      - name: Create GitHub Release
-        id: create-release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
-          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
-          GEN_NOTES: ${{ inputs.generate-notes }}
-        run: |
-          set -euo pipefail
-
-          args=(
-            release create "${NEW_TAG}"
-            --target "${TARGET_SHA}"
-            --title "${NEW_TAG}"
+            # shellcheck disable=SC2016
+            row_line=$(printf '| `%s` | %s |' "${job_key}" "${STATUS_BADGE}")
+            ROWS="${ROWS}"$'\n'"${row_line}"
+          done < <(
+            printf '%s\n' "${RESULTS_JSON}" | jq -r '
+              to_entries[] |
+              [.key, (.value.result // "unknown")] | @tsv
+            '
           )
 
-          if [[ "${GEN_NOTES}" == "true" ]]; then
-            args+=(--generate-notes)
+          END_EPOCH=$(date -u +%s)
+          ELAPSED=$((END_EPOCH - START_EPOCH))
+          MINS=$((ELAPSED / 60))
+          SECS=$((ELAPSED % 60))
+          if [[ "${MINS}" -gt 0 ]]; then
+            DURATION="${MINS}m ${SECS}s (${ELAPSED}s)"
           else
-            args+=(--notes "Release ${NEW_TAG}")
+            DURATION="${ELAPSED}s"
           fi
 
-          RELEASE_URL=$(gh "${args[@]}" | tail -n 1 | tr -d '[:space:]')
-          if [[ -z "${RELEASE_URL}" ]]; then
-            RELEASE_URL="${TAG_URL}"
+          if [[ "${FAILED}" -ne 0 ]]; then
+            EXIT_CODE=1
+            STATUS_LINE="❌ Failed (exit code ${EXIT_CODE})"
+            ERROR_MSG="One or more upstream CI jobs did not succeed (failed/unsuccessful jobs: ${FAILED})."
+          else
+            EXIT_CODE=0
+            STATUS_LINE="✅ Passed (exit code 0)"
+            ERROR_MSG="None"
           fi
-
-          printf 'Created release: %s\n' "${RELEASE_URL}"
-          printf 'release-url=%s\n' "${RELEASE_URL}" >> "${GITHUB_OUTPUT}"
-
-      - name: Emit release annotations and summary
-        id: emit-annotations
-        shell: bash
-        env:
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
-          TAG_INCREMENT: ${{ steps.compute-version.outputs.tag-increment }}
-          COMMIT_URL: ${{ steps.compute-version.outputs.commit-url }}
-          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
-          RELEASE_URL: ${{ steps.create-release.outputs.release-url }}
-          SERVER_URL: ${{ github.server_url }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-
-          ACTION_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
-          printf 'action-url=%s\n' "${ACTION_URL}" >> "${GITHUB_OUTPUT}"
-
-          printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
-          printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
-          printf 'Release tag:   %s (%s)\n' "${NEW_TAG}" "${TAG_URL}"
-          printf 'Major tag:     %s\n' "${MAJOR_TAG}"
-          printf 'Release URL:   %s\n' "${RELEASE_URL}"
-          printf 'Action URL:    %s\n' "${ACTION_URL}"
-
-          printf "::notice title=Release Tag Increment::%s (%s)\\n" "${TAG_INCREMENT}" "${TAG_URL}"
-          printf "::notice title=Release Commit::%s - %s\\n" "${TARGET_SHA}" "${COMMIT_URL}"
-          printf "::notice title=Release Tag Link::%s - %s\\n" "${NEW_TAG}" "${TAG_URL}"
-          printf "::notice title=GitHub Release URL::%s\\n" "${RELEASE_URL}"
-          printf "::notice title=GitHub Action URL::%s\\n" "${ACTION_URL}"
 
           {
-            printf '## Release Summary\n\n'
-            printf '| Field | Value |\n'
-            printf '|---|---|\n'
-            printf '| **Tag Increment** | `%s` |\n' "${TAG_INCREMENT}"
-            printf '| **Commit** | [`%s`](%s) |\n' "${TARGET_SHA:0:7}" "${COMMIT_URL}"
-            printf '| **Release Tag** | [`%s`](%s) |\n' "${NEW_TAG}" "${TAG_URL}"
-            printf '| **Floating Major Tag** | `%s` |\n' "${MAJOR_TAG}"
-            printf '| **Release URL** | [%s](%s) |\n' "${RELEASE_URL}" "${RELEASE_URL}"
-            printf '| **GitHub Action Run** | [Workflow Run #%s](%s) |\n' "${RUN_ID}" "${ACTION_URL}"
+            printf "## CI Gate Report\n\n"
+            printf "| Metric | Value |\n"
+            printf "|---|---|\n"
+            printf "| **Gate Status** | %s |\n" "${STATUS_LINE}"
+            printf "| **Start Time (Vancouver)** | \`%s\` |\n" "${START_TIME_PCT}"
+            printf "| **Start Time (UTC)** | \`%s\` |\n" "${START_TIME_UTC}"
+            printf "| **Duration** | \`%s\` |\n" "${DURATION}"
+            if [[ "${EXIT_CODE}" -ne 0 ]]; then
+              printf "| **Error Code** | \`%s\` |\n" "${EXIT_CODE}"
+              printf "| **Error Message** | %s |\n" "${ERROR_MSG}"
+            fi
+
+            printf "\n### Job Results\n\n"
+            printf "| Check | Status |\n"
+            printf "|---|---|\n"
+            printf "%s\n" "${ROWS}"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [[ "${EXIT_CODE}" -ne 0 ]]; then
+            printf '::error::%s (status code: %s)\n' "${ERROR_MSG}" "${EXIT_CODE}"
+            printf '%s\n' "CI Gate failed because one or more upstream jobs did not succeed."
+            exit "${EXIT_CODE}"
+          fi

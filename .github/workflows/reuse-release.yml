@@ -131,10 +131,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Fetch all tags from remote to ensure accurate semver lookup
           git fetch --tags --force origin
 
-          # Match tags like <prefix>v1.2.3 (e.g. v1.2.3, ci-gate-v1.2.3, ci-gate/v1.2.3)
           # shellcheck disable=SC2016
           ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
           LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
@@ -213,7 +211,6 @@ jobs:
           git tag -a "${NEW_TAG}" "${TARGET_SHA}" -m "Release ${NEW_TAG}"
           git push origin "refs/tags/${NEW_TAG}"
 
-          # Move floating major tag (e.g. v1 or ci-gate/v1) to point to the latest release in that major line
           git tag -fa "${MAJOR_TAG}" "${TARGET_SHA}" -m "Update ${MAJOR_TAG} to ${NEW_TAG}"
           git push --force origin "refs/tags/${MAJOR_TAG}"
 
@@ -241,7 +238,6 @@ jobs:
             args+=(--notes "Release ${NEW_TAG}")
           fi
 
-          # gh release create prints the created release URL on stdout
           RELEASE_URL=$(gh "${args[@]}" | tail -n 1 | tr -d '[:space:]')
           if [[ -z "${RELEASE_URL}" ]]; then
             RELEASE_URL="${TAG_URL}"
@@ -277,11 +273,11 @@ jobs:
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
-          printf "::notice title=Release Tag Increment::%s (%s)\n" "${TAG_INCREMENT}" "${TAG_URL}"
-          printf "::notice title=Release Commit::%s - %s\n" "${TARGET_SHA}" "${COMMIT_URL}"
-          printf "::notice title=Release Tag Link::%s - %s\n" "${NEW_TAG}" "${TAG_URL}"
-          printf "::notice title=GitHub Release URL::%s\n" "${RELEASE_URL}"
-          printf "::notice title=GitHub Action URL::%s\n" "${ACTION_URL}"
+          printf "::notice title=Release Tag Increment::%s (%s)\\n" "${TAG_INCREMENT}" "${TAG_URL}"
+          printf "::notice title=Release Commit::%s - %s\\n" "${TARGET_SHA}" "${COMMIT_URL}"
+          printf "::notice title=Release Tag Link::%s - %s\\n" "${NEW_TAG}" "${TAG_URL}"
+          printf "::notice title=GitHub Release URL::%s\\n" "${RELEASE_URL}"
+          printf "::notice title=GitHub Action URL::%s\\n" "${ACTION_URL}"
 
           {
             printf '## Release Summary\n\n'
