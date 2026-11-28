@@ -1,0 +1,31 @@
+name: CI Gate
+
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "actions/**"
+  push:
+    paths:
+      - ".github/**"
+      - "actions/**"
+    branches:
+      - main
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+
+  ci-gate:
+    name: CI Gate
+    needs: [ci]
+    if: ${{ always() }}
+    uses: ./.github/workflows/reuse-ci-gate.yml
+    with:
+      job-results: ${{ toJSON(needs) }}
+    secrets: inherit

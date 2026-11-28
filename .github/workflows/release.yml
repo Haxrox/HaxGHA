@@ -27,13 +27,14 @@ on:
 
 jobs:
   ci:
+    name: CI
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
       actions: read
       security-events: write
 
-  resolve-target:
+  setup:
     runs-on: ubuntu-latest
     outputs:
       version-prefix: ${{ steps.prefix.outputs.value }}
@@ -62,12 +63,12 @@ jobs:
           echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
 
   release:
-    needs: [ci, resolve-target]
+    needs: [ci, setup]
     uses: ./.github/workflows/reuse-release.yml
     permissions:
       contents: write
     with:
-      version-prefix: ${{ needs.resolve-target.outputs.version-prefix }}
+      version-prefix: ${{ needs.setup.outputs.version-prefix }}
       bump: ${{ inputs.release_type }}
       ref: ${{ inputs.ref }}
     secrets: inherit
