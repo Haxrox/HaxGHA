@@ -56,6 +56,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref }}-${{ inputs.version-prefix || 'release' }}-${{ inputs.bump }}-${{ github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   release:
     name: Release ${{ inputs.version-prefix }}${{ inputs.bump }}
@@ -244,9 +248,6 @@ jobs:
             RELEASE_URL="${TAG_URL}"
           fi
 
-          printf 'Created release: %s\n' "${RELEASE_URL}"
-          echo "release-url=${RELEASE_URL}" >> "${GITHUB_OUTPUT}"
-
       - name: Emit release annotations and summary
         id: emit-annotations
         shell: bash
@@ -265,7 +266,7 @@ jobs:
           set -euo pipefail
 
           ACTION_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
-          echo "action-url=${ACTION_URL}" >> "${GITHUB_OUTPUT}"
+          printf 'action-url=%s\n' "${ACTION_URL}" >> "${GITHUB_OUTPUT}"
 
           printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
           printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
@@ -274,15 +275,10 @@ jobs:
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
-          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Increment::%s (%s)\n' "${TAG_INCREMENT}" "${TAG_URL}"
-          # shellcheck disable=SC2016
           printf '::notice title=Release Commit::%s - %s\n' "${TARGET_SHA}" "${COMMIT_URL}"
-          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Link::%s - %s\n' "${NEW_TAG}" "${TAG_URL}"
-          # shellcheck disable=SC2016
           printf '::notice title=GitHub Release URL::%s\n' "${RELEASE_URL}"
-          # shellcheck disable=SC2016
           printf '::notice title=GitHub Action URL::%s\n' "${ACTION_URL}"
 
           {
