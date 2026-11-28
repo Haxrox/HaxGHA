@@ -23,7 +23,8 @@ jobs:
           set -euo pipefail
 
           START_EPOCH=$(date -u +%s)
-          START_TIME=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          START_TIME_UTC=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          START_TIME_PCT=$(TZ="America/Vancouver" date +"%Y-%m-%d %H:%M:%S %Z")
 
           FAILED=0
           ROWS=""
@@ -45,6 +46,7 @@ jobs:
                 ;;
             esac
 
+            # shellcheck disable=SC2016
             row_line=$(printf '| `%s` | %s |' "${job_key}" "${STATUS_BADGE}")
             ROWS="${ROWS}"$'\n'"${row_line}"
           done < <(
@@ -66,11 +68,11 @@ jobs:
 
           if [[ "${FAILED}" -ne 0 ]]; then
             EXIT_CODE=1
-            STATUS_LINE="❌ Failed (exit code \`${EXIT_CODE}\`)"
+            STATUS_LINE="❌ Failed (exit code ${EXIT_CODE})"
             ERROR_MSG="One or more upstream CI jobs did not succeed (failed/unsuccessful jobs: ${FAILED})."
           else
             EXIT_CODE=0
-            STATUS_LINE="✅ Passed (exit code \`0\`)"
+            STATUS_LINE="✅ Passed (exit code 0)"
             ERROR_MSG="None"
           fi
 
@@ -79,7 +81,8 @@ jobs:
             printf '| Metric | Value |\n'
             printf '|---|---|\n'
             printf '| **Gate Status** | %s |\n' "${STATUS_LINE}"
-            printf '| **Start Time (UTC)** | `%s` |\n' "${START_TIME}"
+            printf '| **Start Time (Vancouver)** | `%s` |\n' "${START_TIME_PCT}"
+            printf '| **Start Time (UTC)** | `%s` |\n' "${START_TIME_UTC}"
             printf '| **Duration** | `%s` |\n' "${DURATION}"
             if [[ "${EXIT_CODE}" -ne 0 ]]; then
               printf '| **Error Code** | `%s` |\n' "${EXIT_CODE}"
