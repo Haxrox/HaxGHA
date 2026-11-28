@@ -25,12 +25,13 @@ on:
         required: false
         default: ""
 
-permissions:
-  contents: read
-
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
 
   resolve-target:
     runs-on: ubuntu-latest
@@ -63,6 +64,8 @@ jobs:
   release:
     needs: resolve-target
     uses: ./.github/workflows/reuse-release.yml
+    permissions:
+      contents: write
     with:
       version-prefix: ${{ needs.resolve-target.outputs.version-prefix }}
       bump: ${{ inputs.release_type }}
