@@ -59,7 +59,7 @@ jobs:
 
   release:
     needs: resolve-target
-    uses: ./.github/workflows/release/release.yml@release-v1.0.0
+    uses: ./.github/workflows/release/release.yml
     with:
       version-prefix: ${{ needs.resolve-target.outputs.version-prefix }}
       bump: ${{ inputs.release_type }}
