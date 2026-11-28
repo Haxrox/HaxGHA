@@ -36,6 +36,8 @@ jobs:
 
   setup:
     runs-on: ubuntu-latest
+    permissions:
+      contents: none
     outputs:
       version-prefix: ${{ steps.prefix.outputs.value }}
     steps:
