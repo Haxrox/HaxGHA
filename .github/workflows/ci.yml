@@ -49,7 +49,7 @@ jobs:
 
   ci-gate:
     needs: [actionlint, zizmor]
-    uses: .github/workflows/reuse-ci-gate.yml
+    uses: ./.github/workflows/reuse-ci-gate.yml
     with:
       job-results: ${{ toJSON(needs) }}
     secrets: inherit
