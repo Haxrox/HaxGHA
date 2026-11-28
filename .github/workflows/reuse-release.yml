@@ -277,16 +277,11 @@ jobs:
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
-          # shellcheck disable=SC2016
-          printf '::notice title=Release Tag Increment::%s (%s)\n' "${TAG_INCREMENT}" "${TAG_URL}"
-          # shellcheck disable=SC2016
-          printf '::notice title=Release Commit::%s - %s\n' "${TARGET_SHA}" "${COMMIT_URL}"
-          # shellcheck disable=SC2016
-          printf '::notice title=Release Tag Link::%s - %s\n' "${NEW_TAG}" "${TAG_URL}"
-          # shellcheck disable=SC2016
-          printf '::notice title=GitHub Release URL::%s\n' "${RELEASE_URL}"
-          # shellcheck disable=SC2016
-          printf '::notice title=GitHub Action URL::%s\n' "${ACTION_URL}"
+          printf "::notice title=Release Tag Increment::%s (%s)\n" "${TAG_INCREMENT}" "${TAG_URL}"
+          printf "::notice title=Release Commit::%s - %s\n" "${TARGET_SHA}" "${COMMIT_URL}"
+          printf "::notice title=Release Tag Link::%s - %s\n" "${NEW_TAG}" "${TAG_URL}"
+          printf "::notice title=GitHub Release URL::%s\n" "${RELEASE_URL}"
+          printf "::notice title=GitHub Action URL::%s\n" "${ACTION_URL}"
 
           {
             printf '## Release Summary\n\n'
