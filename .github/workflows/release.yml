@@ -1,4 +1,5 @@
 name: Release Action or Workflow
+run-name: "${{ inputs.version-prefix }}: New ${{ inputs.bump }} release"
 
 on:
   workflow_dispatch:
