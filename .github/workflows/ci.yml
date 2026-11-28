@@ -50,6 +50,7 @@ jobs:
 
   ci-gate:
     needs: [actionlint, zizmor]
+    if: ${{ always() }}
     uses: ./.github/workflows/reuse-ci-gate.yml
     with:
       job-results: ${{ toJSON(needs) }}
