@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       job-results:
-        description: "JSON object of upstream job results (e.g. toJSON(needs))"
+        description: "JSON object of upstream job results (e.g. toJSON(needs), optionally with per-job 'needs' arrays)"
         type: string
         required: true
 
@@ -22,30 +22,132 @@ jobs:
         run: |
           set -euo pipefail
 
-          FAILED=0
-          SUMMARY="## CI Gate Report"$'\n\n'"| Check | Status |"$'\n'"|---|---|"
+          START_EPOCH=$(date -u +%s)
+          START_TIME=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 
-          while IFS=$'\t' read -r job_key result; do
+          FAILED=0
+          HAS_DEPS=0
+          DEP_ISSUES=0
+          ROWS=""
+          DEP_ROWS=""
+
+          # Build a lookup map of { "<job>": "<result>" } and iterate over entries
+          while IFS=$'\t' read -r job_key result deps_json; do
             case "${result}" in
               success)
-                echo "::notice title=CI Gate::✅ ${job_key}: ${result}"
-                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ✅ ${result} |"
+                printf '::notice title=CI Gate::✅ %s: %s\n' "${job_key}" "${result}"
+                STATUS_BADGE="✅ ${result}"
                 ;;
               skipped)
-                echo "::warning title=CI Gate::⏭️ ${job_key}: skipped"
-                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ⏭️ skipped |"
+                printf '::warning title=CI Gate::⏭️ %s: skipped\n' "${job_key}"
+                STATUS_BADGE="⏭️ skipped"
                 ;;
               *)
-                echo "::error title=CI Gate::❌ ${job_key}: ${result}"
-                SUMMARY="${SUMMARY}"$'\n'"| \`${job_key}\` | ❌ ${result} |"
-                FAILED=1
+                printf '::error title=CI Gate::❌ %s: %s\n' "${job_key}" "${result}"
+                STATUS_BADGE="❌ ${result}"
+                FAILED=$((FAILED + 1))
                 ;;
             esac
-          done < <(printf '%s\n' "${RESULTS_JSON}" | jq -r 'to_entries[] | [.key, (.value.result // "unknown")] | @tsv')
 
-          printf '%s\n' "${SUMMARY}" >> "${GITHUB_STEP_SUMMARY}"
+            ROWS="${ROWS}"$'\n'"| \`${job_key}\` | ${STATUS_BADGE} |"
+
+            # Evaluate dependencies if present on this job entry
+            dep_count=$(printf '%s\n' "${deps_json}" | jq 'length')
+            if [[ "${dep_count}" -gt 0 ]]; then
+              HAS_DEPS=1
+              dep_statuses=()
+              job_deps_ok=1
+
+              while IFS=$'\t' read -r dep_name dep_result; do
+                if [[ "${dep_result}" == "success" ]]; then
+                  dep_statuses+=("\`${dep_name}\` (✅ passed)")
+                else
+                  dep_statuses+=("\`${dep_name}\` (❌ ${dep_result})")
+                  job_deps_ok=0
+                  DEP_ISSUES=$((DEP_ISSUES + 1))
+                fi
+              done < <(
+                printf '%s\n' "${RESULTS_JSON}" | jq -r --argjson deps "${deps_json}" '
+                  . as $jobs |
+                  $deps[] |
+                  . as $d |
+                  [$d, ($jobs[$d].result // "missing")] | @tsv
+                '
+              )
+
+              joined_deps=$(IFS=', '; echo "${dep_statuses[*]}")
+              if [[ "${job_deps_ok}" -eq 1 ]]; then
+                DEP_SUMMARY="✅ Passed"
+              else
+                DEP_SUMMARY="❌ Failed"
+              fi
+              DEP_ROWS="${DEP_ROWS}"$'\n'"| \`${job_key}\` | ${DEP_SUMMARY} | ${joined_deps} |"
+            fi
+          done < <(
+            printf '%s\n' "${RESULTS_JSON}" | jq -r '
+              to_entries[] |
+              [
+                .key,
+                (.value.result // "unknown"),
+                ((.value.needs // .value.dependencies // []) | tojson)
+              ] | @tsv
+            '
+          )
+
+          END_EPOCH=$(date -u +%s)
+          ELAPSED=$((END_EPOCH - START_EPOCH))
+          MINS=$((ELAPSED / 60))
+          SECS=$((ELAPSED % 60))
+          if [[ "${MINS}" -gt 0 ]]; then
+            DURATION="${MINS}m ${SECS}s (${ELAPSED}s)"
+          else
+            DURATION="${ELAPSED}s"
+          fi
 
           if [[ "${FAILED}" -ne 0 ]]; then
-            echo "CI Gate failed because one or more upstream jobs did not succeed."
-            exit 1
+            EXIT_CODE=1
+            STATUS_LINE="❌ Failed (exit code \`${EXIT_CODE}\`)"
+            ERROR_MSG="One or more upstream CI jobs did not succeed (failed/unsuccessful jobs: ${FAILED})."
+          else
+            EXIT_CODE=0
+            STATUS_LINE="✅ Passed (exit code \`0\`)"
+            ERROR_MSG="None"
+          fi
+
+          {
+            printf '## CI Gate Report\n\n'
+            printf '| Metric | Value |\n'
+            printf '|---|---|\n'
+            printf '| **Gate Status** | %s |\n' "${STATUS_LINE}"
+            printf '| **Start Time (UTC)** | `%s` |\n' "${START_TIME}"
+            printf '| **Duration** | `%s` |\n' "${DURATION}"
+            if [[ "${EXIT_CODE}" -ne 0 ]]; then
+              printf '| **Error Code** | `%s` |\n' "${EXIT_CODE}"
+              printf '| **Error Message** | %s |\n' "${ERROR_MSG}"
+            fi
+
+            printf '\n### Job Results\n\n'
+            printf '| Check | Status |\n'
+            printf '|---|---|\n'
+            printf '%s\n' "${ROWS}"
+
+            printf '\n### Dependency Summary\n\n'
+            if [[ "${HAS_DEPS}" -eq 1 ]]; then
+              if [[ "${DEP_ISSUES}" -eq 0 ]]; then
+                printf 'All declared job dependencies **passed**.\n\n'
+              else
+                printf 'Some declared job dependencies **failed** (%s non-passing dependency reference(s)).\n\n' "${DEP_ISSUES}"
+              fi
+              printf '| Job | Dependencies Status | Dependencies |\n'
+              printf '|---|---|---|\n'
+              printf '%s\n' "${DEP_ROWS}"
+            else
+              printf 'No per-job dependencies (`needs` / `dependencies`) were provided in `job-results`.\n'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [[ "${EXIT_CODE}" -ne 0 ]]; then
+            printf '::error::%s (status code: %s)\n' "${ERROR_MSG}" "${EXIT_CODE}"
+            printf '%s\n' "CI Gate failed because one or more upstream jobs did not succeed."
+            exit "${EXIT_CODE}"
           fi
