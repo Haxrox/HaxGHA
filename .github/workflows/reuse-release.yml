@@ -118,7 +118,7 @@ jobs:
           printf 'Validated separator:   %s\n' "${SEPARATOR}"
           printf 'Resolved full prefix:  %s\n' "${FULL_PREFIX}"
 
-          echo "full-prefix=${FULL_PREFIX}" >> "${GITHUB_OUTPUT}"
+          printf 'full-prefix=%s\n' "${FULL_PREFIX}" >> "${GITHUB_OUTPUT}"
 
       - name: Compute next version
         id: compute-version
@@ -137,7 +137,6 @@ jobs:
           # Match tags like <prefix>v1.2.3 (e.g. v1.2.3, ci-gate-v1.2.3, ci-gate/v1.2.3)
           # shellcheck disable=SC2016
           ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
-          # shellcheck disable=SC2016
           LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
             | grep -E "^${ESCAPED_FULL_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" \
             | sort -V \
@@ -185,13 +184,13 @@ jobs:
           printf 'Tag URL:        %s\n' "${TAG_URL}"
 
           {
-            echo "prev-tag=${PREV_LABEL}"
-            echo "new-tag=${NEW_TAG}"
-            echo "major-tag=${MAJOR_TAG}"
-            echo "target-sha=${TARGET_SHA}"
-            echo "tag-increment=${TAG_INCREMENT}"
-            echo "commit-url=${COMMIT_URL}"
-            echo "tag-url=${TAG_URL}"
+            printf 'prev-tag=%s\n' "${PREV_LABEL}"
+            printf 'new-tag=%s\n' "${NEW_TAG}"
+            printf 'major-tag=%s\n' "${MAJOR_TAG}"
+            printf 'target-sha=%s\n' "${TARGET_SHA}"
+            printf 'tag-increment=%s\n' "${TAG_INCREMENT}"
+            printf 'commit-url=%s\n' "${COMMIT_URL}"
+            printf 'tag-url=%s\n' "${TAG_URL}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Create version tag and update major tag
@@ -248,6 +247,9 @@ jobs:
             RELEASE_URL="${TAG_URL}"
           fi
 
+          printf 'Created release: %s\n' "${RELEASE_URL}"
+          printf 'release-url=%s\n' "${RELEASE_URL}" >> "${GITHUB_OUTPUT}"
+
       - name: Emit release annotations and summary
         id: emit-annotations
         shell: bash
@@ -275,10 +277,15 @@ jobs:
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
+          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Increment::%s (%s)\n' "${TAG_INCREMENT}" "${TAG_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=Release Commit::%s - %s\n' "${TARGET_SHA}" "${COMMIT_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Link::%s - %s\n' "${NEW_TAG}" "${TAG_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=GitHub Release URL::%s\n' "${RELEASE_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=GitHub Action URL::%s\n' "${ACTION_URL}"
 
           {

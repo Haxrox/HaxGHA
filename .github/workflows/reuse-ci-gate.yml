@@ -81,22 +81,22 @@ jobs:
           fi
 
           {
-            printf '## CI Gate Report\n\n'
-            printf '| Metric | Value |\n'
-            printf '|---|---|\n'
-            printf '| **Gate Status** | %s |\n' "${STATUS_LINE}"
-            printf '| **Start Time (Vancouver)** | `%s` |\n' "${START_TIME_PCT}"
-            printf '| **Start Time (UTC)** | `%s` |\n' "${START_TIME_UTC}"
-            printf '| **Duration** | `%s` |\n' "${DURATION}"
+            printf "## CI Gate Report\n\n"
+            printf "| Metric | Value |\n"
+            printf "|---|---|\n"
+            printf "| **Gate Status** | %s |\n" "${STATUS_LINE}"
+            printf "| **Start Time (Vancouver)** | \`%s\` |\n" "${START_TIME_PCT}"
+            printf "| **Start Time (UTC)** | \`%s\` |\n" "${START_TIME_UTC}"
+            printf "| **Duration** | \`%s\` |\n" "${DURATION}"
             if [[ "${EXIT_CODE}" -ne 0 ]]; then
-              printf '| **Error Code** | `%s` |\n' "${EXIT_CODE}"
-              printf '| **Error Message** | %s |\n' "${ERROR_MSG}"
+              printf "| **Error Code** | \`%s\` |\n" "${EXIT_CODE}"
+              printf "| **Error Message** | %s |\n" "${ERROR_MSG}"
             fi
 
-            printf '\n### Job Results\n\n'
-            printf '| Check | Status |\n'
-            printf '|---|---|\n'
-            printf '%s\n' "${ROWS}"
+            printf "\n### Job Results\n\n"
+            printf "| Check | Status |\n"
+            printf "|---|---|\n"
+            printf "%s\n" "${ROWS}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
           if [[ "${EXIT_CODE}" -ne 0 ]]; then
