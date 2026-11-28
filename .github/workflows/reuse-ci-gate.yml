@@ -8,6 +8,10 @@ on:
         type: string
         required: true
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   ci-gate:
     name: CI Gate
@@ -48,7 +52,11 @@ jobs:
 
             # shellcheck disable=SC2016
             row_line=$(printf '| `%s` | %s |' "${job_key}" "${STATUS_BADGE}")
-            ROWS="${ROWS}"$'\n'"${row_line}"
+            if [[ -z "${ROWS}" ]]; then
+              ROWS="${row_line}"
+            else
+              ROWS="${ROWS}"$'\n'"${row_line}"
+            fi
           done < <(
             printf '%s\n' "${RESULTS_JSON}" | jq -r '
               to_entries[] |
@@ -92,7 +100,9 @@ jobs:
             printf "\n### Job Results\n\n"
             printf "| Check | Status |\n"
             printf "|---|---|\n"
-            printf "%s\n" "${ROWS}"
+            if [[ -n "${ROWS}" ]]; then
+              printf "%s\n" "${ROWS}"
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"
 
           if [[ "${EXIT_CODE}" -ne 0 ]]; then
