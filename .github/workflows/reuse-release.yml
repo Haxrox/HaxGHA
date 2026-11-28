@@ -58,7 +58,7 @@ permissions:
 
 jobs:
   release:
-    name: Release new ${{ inputs.bump }} ${{ inputs.version-prefix }} version
+    name: Release ${{ inputs.version-prefix }}${{ inputs.bump }}
     runs-on: ubuntu-latest
     outputs:
       tag-increment: ${{ steps.version.outputs.tag-increment }}
@@ -118,6 +118,7 @@ jobs:
 
           # Match tags like <prefix>v1.2.3 (e.g. v1.2.3, ci-gate-v1.2.3, ci-gate/v1.2.3)
           ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
+          # shellcheck disable=SC2016
           LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
             | grep -E "^${ESCAPED_FULL_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" \
             | sort -V \
@@ -252,20 +253,23 @@ jobs:
           echo "action-url=${ACTION_URL}" >> "${GITHUB_OUTPUT}"
 
           # Console output
-          {
-            printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
-            printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
-            printf 'Release tag:   %s (%s)\n' "${NEW_TAG}" "${TAG_URL}"
-            printf 'Major tag:     %s\n' "${MAJOR_TAG}"
-            printf 'Release URL:   %s\n' "${RELEASE_URL}"
-            printf 'Action URL:    %s\n' "${ACTION_URL}"
-          }
+          printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
+          printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
+          printf 'Release tag:   %s (%s)\n' "${NEW_TAG}" "${TAG_URL}"
+          printf 'Major tag:     %s\n' "${MAJOR_TAG}"
+          printf 'Release URL:   %s\n' "${RELEASE_URL}"
+          printf 'Action URL:    %s\n' "${ACTION_URL}"
 
           # Workflow annotations (appear in log annotations & run summary)
+          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Increment::%s (%s)\n' "${TAG_INCREMENT}" "${TAG_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=Release Commit::%s - %s\n' "${TARGET_SHA}" "${COMMIT_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=Release Tag Link::%s - %s\n' "${NEW_TAG}" "${TAG_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=GitHub Release URL::%s\n' "${RELEASE_URL}"
+          # shellcheck disable=SC2016
           printf '::notice title=GitHub Action URL::%s\n' "${ACTION_URL}"
 
           # Rich step summary with clickable links
