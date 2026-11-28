@@ -61,12 +61,12 @@ jobs:
     name: Release ${{ inputs.version-prefix }}${{ inputs.bump }}
     runs-on: ubuntu-latest
     outputs:
-      tag-increment: ${{ steps.version.outputs.tag-increment }}
-      new-tag: ${{ steps.version.outputs.new-tag }}
-      major-tag: ${{ steps.version.outputs.major-tag }}
-      commit-sha: ${{ steps.version.outputs.target-sha }}
-      commit-url: ${{ steps.version.outputs.commit-url }}
-      tag-url: ${{ steps.version.outputs.tag-url }}
+      tag-increment: ${{ steps.compute-version.outputs.tag-increment }}
+      new-tag: ${{ steps.compute-version.outputs.new-tag }}
+      major-tag: ${{ steps.compute-version.outputs.major-tag }}
+      commit-sha: ${{ steps.compute-version.outputs.target-sha }}
+      commit-url: ${{ steps.compute-version.outputs.commit-url }}
+      tag-url: ${{ steps.compute-version.outputs.tag-url }}
       release-url: ${{ steps.create-release.outputs.release-url }}
       action-url: ${{ steps.emit-annotations.outputs.action-url }}
     steps:
@@ -76,22 +76,20 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
 
-      - name: Validate inputs and compute next version
-        id: version
+      - name: Validate inputs
+        id: validate-inputs
         shell: bash
         env:
           RAW_PREFIX: ${{ inputs.version-prefix }}
           SEPARATOR: ${{ inputs.version-separator }}
           BUMP: ${{ inputs.bump }}
-          SERVER_URL: ${{ github.server_url }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
           case "${BUMP}" in
             major|minor|patch) ;;
             *)
-              printf '%s\n' "::error::Invalid bump '${BUMP}'. Must be one of: major, minor, patch."
+              printf '::error::Invalid bump '\''%s'\''. Must be one of: major, minor, patch.\n' "${BUMP}"
               exit 1
               ;;
           esac
@@ -99,7 +97,7 @@ jobs:
           case "${SEPARATOR}" in
             /|-) ;;
             *)
-              printf '%s\n' "::error::Invalid version-separator '${SEPARATOR}'. Must be '/' or '-'."
+              printf '::error::Invalid version-separator '\''%s'\''. Must be '\''/'\'' or '\''-'\''.\n' "${SEPARATOR}"
               exit 1
               ;;
           esac
@@ -110,13 +108,30 @@ jobs:
             PREFIX=""
           fi
 
-          # Full prefix before numeric semver, including leading 'v'
           FULL_PREFIX="${PREFIX}v"
+
+          printf 'Validated bump:        %s\n' "${BUMP}"
+          printf 'Validated separator:   %s\n' "${SEPARATOR}"
+          printf 'Resolved full prefix:  %s\n' "${FULL_PREFIX}"
+
+          echo "full-prefix=${FULL_PREFIX}" >> "${GITHUB_OUTPUT}"
+
+      - name: Compute next version
+        id: compute-version
+        shell: bash
+        env:
+          FULL_PREFIX: ${{ steps.validate-inputs.outputs.full-prefix }}
+          BUMP: ${{ inputs.bump }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
 
           # Fetch all tags from remote to ensure accurate semver lookup
           git fetch --tags --force origin
 
           # Match tags like <prefix>v1.2.3 (e.g. v1.2.3, ci-gate-v1.2.3, ci-gate/v1.2.3)
+          # shellcheck disable=SC2016
           ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\.*^$()+?{|]/\\&/g')
           # shellcheck disable=SC2016
           LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
@@ -157,13 +172,13 @@ jobs:
           COMMIT_URL="${SERVER_URL}/${REPO}/commit/${TARGET_SHA}"
           TAG_URL="${SERVER_URL}/${REPO}/releases/tag/${NEW_TAG}"
 
-          printf '%s\n' "Previous tag:   ${PREV_LABEL}"
-          printf '%s\n' "New tag:        ${NEW_TAG}"
-          printf '%s\n' "Tag increment:  ${TAG_INCREMENT}"
-          printf '%s\n' "Major tag:      ${MAJOR_TAG}"
-          printf '%s\n' "Target SHA:     ${TARGET_SHA}"
-          printf '%s\n' "Commit URL:     ${COMMIT_URL}"
-          printf '%s\n' "Tag URL:        ${TAG_URL}"
+          printf 'Previous tag:   %s\n' "${PREV_LABEL}"
+          printf 'New tag:        %s\n' "${NEW_TAG}"
+          printf 'Tag increment:  %s\n' "${TAG_INCREMENT}"
+          printf 'Major tag:      %s\n' "${MAJOR_TAG}"
+          printf 'Target SHA:     %s\n' "${TARGET_SHA}"
+          printf 'Commit URL:     %s\n' "${COMMIT_URL}"
+          printf 'Tag URL:        %s\n' "${TAG_URL}"
 
           {
             echo "prev-tag=${PREV_LABEL}"
@@ -178,9 +193,9 @@ jobs:
       - name: Create version tag and update major tag
         shell: bash
         env:
-          NEW_TAG: ${{ steps.version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.version.outputs.target-sha }}
+          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
+          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
         run: |
           set -euo pipefail
 
@@ -188,7 +203,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if git rev-parse -q --verify "refs/tags/${NEW_TAG}" >/dev/null; then
-            printf '%s\n' "::error::Tag '${NEW_TAG}' already exists."
+            printf '::error::Tag '\''%s'\'' already exists.\n' "${NEW_TAG}"
             exit 1
           fi
 
@@ -204,9 +219,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ steps.version.outputs.new-tag }}
-          TARGET_SHA: ${{ steps.version.outputs.target-sha }}
-          TAG_URL: ${{ steps.version.outputs.tag-url }}
+          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
+          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
           GEN_NOTES: ${{ inputs.generate-notes }}
         run: |
           set -euo pipefail
@@ -229,19 +244,19 @@ jobs:
             RELEASE_URL="${TAG_URL}"
           fi
 
-          printf '%s\n' "Created release: ${RELEASE_URL}"
+          printf 'Created release: %s\n' "${RELEASE_URL}"
           echo "release-url=${RELEASE_URL}" >> "${GITHUB_OUTPUT}"
 
       - name: Emit release annotations and summary
         id: emit-annotations
         shell: bash
         env:
-          NEW_TAG: ${{ steps.version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.version.outputs.target-sha }}
-          TAG_INCREMENT: ${{ steps.version.outputs.tag-increment }}
-          COMMIT_URL: ${{ steps.version.outputs.commit-url }}
-          TAG_URL: ${{ steps.version.outputs.tag-url }}
+          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
+          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
+          TAG_INCREMENT: ${{ steps.compute-version.outputs.tag-increment }}
+          COMMIT_URL: ${{ steps.compute-version.outputs.commit-url }}
+          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
           RELEASE_URL: ${{ steps.create-release.outputs.release-url }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
@@ -252,7 +267,6 @@ jobs:
           ACTION_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
           echo "action-url=${ACTION_URL}" >> "${GITHUB_OUTPUT}"
 
-          # Console output
           printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
           printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
           printf 'Release tag:   %s (%s)\n' "${NEW_TAG}" "${TAG_URL}"
@@ -260,7 +274,6 @@ jobs:
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
-          # Workflow annotations (appear in log annotations & run summary)
           # shellcheck disable=SC2016
           printf '::notice title=Release Tag Increment::%s (%s)\n' "${TAG_INCREMENT}" "${TAG_URL}"
           # shellcheck disable=SC2016
@@ -272,7 +285,6 @@ jobs:
           # shellcheck disable=SC2016
           printf '::notice title=GitHub Action URL::%s\n' "${ACTION_URL}"
 
-          # Rich step summary with clickable links
           {
             printf '## Release Summary\n\n'
             printf '| Field | Value |\n'
