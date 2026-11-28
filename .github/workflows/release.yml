@@ -74,4 +74,5 @@ jobs:
       version-prefix: ${{ needs.setup.outputs.version-prefix }}
       bump: ${{ inputs.release_type }}
       ref: ${{ inputs.ref }}
-    secrets: inherit
+    secrets:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

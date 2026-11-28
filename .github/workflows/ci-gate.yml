@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     name: CI
@@ -32,4 +35,3 @@ jobs:
     uses: $/.github/workflows/reuse-ci-gate.yml
     with:
       job-results: ${{ toJSON(needs) }}
-    secrets: inherit
