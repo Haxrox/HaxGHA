@@ -28,7 +28,7 @@ on:
 jobs:
   ci:
     name: CI
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
       actions: read
@@ -67,7 +67,7 @@ jobs:
   release:
     name: Release
     needs: [ci, setup]
-    uses: ./.github/workflows/reuse-release.yml
+    uses: $/.github/workflows/reuse-release.yml
     permissions:
       contents: write
     with:
