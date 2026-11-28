@@ -9,7 +9,7 @@ on:
         required: false
         default: ""
       version-separator:
-        description: "Separator between prefix and version ('/' or '-')"
+        description: "Separator between prefix and version (e.g. '/' or '-')"
         type: string
         required: false
         default: "-"
@@ -62,7 +62,7 @@ concurrency:
 
 jobs:
   release:
-    name: Release ${{ inputs.version-prefix }}${{ inputs.bump }}
+    name: Release new ${{ inputs.bump }} version of ${{ inputs.version-prefix }}
     runs-on: ubuntu-latest
     outputs:
       tag-increment: ${{ steps.compute-version.outputs.tag-increment }}

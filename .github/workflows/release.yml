@@ -51,10 +51,10 @@ jobs:
 
           case "${TARGET}" in
             ci-gate)
-              PREFIX="ci-gate/v"
+              PREFIX="ci-gate"
               ;;
             release)
-              PREFIX="release/v"
+              PREFIX="release"
               ;;
             *)
               echo "::error::Unsupported release target: '${TARGET}'"
