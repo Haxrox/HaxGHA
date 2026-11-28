@@ -264,13 +264,21 @@ jobs:
           set -euo pipefail
 
           ACTION_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
+
+          # shellcheck disable=SC2016
           printf 'action-url=%s\n' "${ACTION_URL}" >> "${GITHUB_OUTPUT}"
 
+          # shellcheck disable=SC2016
           printf 'Tag increment: %s\n' "${TAG_INCREMENT}"
+          # shellcheck disable=SC2016
           printf 'Commit:        %s (%s)\n' "${TARGET_SHA}" "${COMMIT_URL}"
+          # shellcheck disable=SC2016
           printf 'Release tag:   %s (%s)\n' "${NEW_TAG}" "${TAG_URL}"
+          # shellcheck disable=SC2016
           printf 'Major tag:     %s\n' "${MAJOR_TAG}"
+          # shellcheck disable=SC2016
           printf 'Release URL:   %s\n' "${RELEASE_URL}"
+          # shellcheck disable=SC2016
           printf 'Action URL:    %s\n' "${ACTION_URL}"
 
           # shellcheck disable=SC2016
