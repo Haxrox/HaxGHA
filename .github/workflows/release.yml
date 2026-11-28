@@ -62,7 +62,7 @@ jobs:
           echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
 
   release:
-    needs: resolve-target
+    needs: [ci, resolve-target]
     uses: ./.github/workflows/reuse-release.yml
     permissions:
       contents: write
