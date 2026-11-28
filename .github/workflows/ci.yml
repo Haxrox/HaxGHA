@@ -18,7 +18,9 @@ jobs:
         run: bash <(curl https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
         shell: bash
       - name: Check workflow files
-        run: ${{ steps.get_actionlint.outputs.executable }} -color -ignore '\$/\.github'
+        env:
+          ACTIONLINT_EXECUTABLE: ${{ steps.get_actionlint.outputs.executable }}
+        run: ${ ACTIONLINT_EXECUTABLE } -color -ignore '\$/\.github'
         shell: bash
 
   zizmor:
