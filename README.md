@@ -1,0 +1,65 @@
+# HaxGHA
+
+A collection of reusable GitHub Actions workflows for CI gating and semantic versioning releases.
+
+## Reusable Components
+
+| Component | Workflow | Latest Tag Prefix | Description | Documentation |
+|---|---|---|---|---|
+| **Reusable CI Gate** | [`.github/workflows/reuse-ci-gate.yml`](.github/workflows/reuse-ci-gate.yml) | `ci-gate-v*` | Aggregates upstream job results into a single status check and step summary report. | [Reusable CI Gate README](docs/reuse-ci-gate.md) |
+| **Reusable Release** | [`.github/workflows/reuse-release.yml`](.github/workflows/reuse-release.yml) | `release-v*` | Computes the next semantic version tag, updates the floating major tag, and creates a GitHub Release. | [Reusable Release README](docs/reuse-release.md) |
+
+## Quick Start
+
+### CI Gate
+
+Use `reuse-ci-gate.yml` as a final gate job in your workflow so branch protection rules only need to require a single `CI Gate` check:
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "build"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "test"
+
+  ci-gate:
+    name: CI Gate
+    needs: [build, test]
+    if: ${{ always() }}
+    uses: Haxrox/HaxGHA/.github/workflows/reuse-ci-gate.yml@ci-gate-v1
+    with:
+      job-results: ${{ toJSON(needs) }}
+```
+
+### Release
+
+Use `reuse-release.yml` to automate tagged releases and floating major tags:
+
+```yaml
+jobs:
+  release:
+    uses: Haxrox/HaxGHA/.github/workflows/reuse-release.yml@release-v1
+    permissions:
+      contents: write
+    with:
+      bump: patch
+```
+
+## Repository Structure
+
+- `.github/workflows/reuse-ci-gate.yml` — Reusable CI Gate workflow.
+- `.github/workflows/reuse-release.yml` — Reusable Release workflow.
+- `.github/workflows/ci.yml` — Internal lint (`actionlint`) and security scan (`zizmor`) workflow.
+- `.github/workflows/ci-gate.yml` — Repository CI workflow calling `ci.yml` and `reuse-ci-gate.yml`.
+- `.github/workflows/release.yml` — Manual `workflow_dispatch` workflow for releasing `ci-gate` or `release` targets.
+- `.github/dependabot.yml` — Weekly Dependabot updates for `github-actions`.
+- `actions/` — Reserved for future custom composite/JavaScript actions.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

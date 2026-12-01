@@ -28,7 +28,6 @@ on:
 
 jobs:
   ci:
-    name: CI
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
@@ -66,7 +65,6 @@ jobs:
           echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
 
   release:
-    name: Release
     needs: [ci, setup]
     uses: $/.github/workflows/reuse-release.yml
     permissions:

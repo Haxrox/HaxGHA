@@ -9,7 +9,7 @@ on:
         required: false
         default: ""
       version-separator:
-        description: "Separator between prefix and version (e.g. '/' or '-')"
+        description: "Separator between prefix and version (e.g. '/', '-', or '_')"
         type: string
         required: false
         default: "-"
@@ -99,7 +99,7 @@ jobs:
           esac
 
           case "${SEPARATOR}" in
-            /|-) ;;
+            /|-|_) ;;
             *)
               printf '::error::Invalid version-separator '\''%s'\''. Must be '\''/'\'' or '\''-'\''.\n' "${SEPARATOR}"
               exit 1
