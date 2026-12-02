@@ -2,6 +2,12 @@
 
 A collection of reusable GitHub Actions workflows for CI gating and semantic versioning releases.
 
+[![CI Gate](https://github.com/Haxrox/HaxGHA/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Haxrox/HaxGHA/actions/workflows/ci-gate.yml)
+[![Lint & Security](https://img.shields.io/badge/lint-actionlint%20%2B%20zizmor-blue?logo=githubactions)](https://github.com/Haxrox/HaxGHA/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Haxrox/HaxGHA?sort=semver)](https://github.com/Haxrox/HaxGHA/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Dependabot](https://img.shields.io/badge/dependabot-weekly-025E8C?logo=dependabot)](.github/dependabot.yml)
+
 ## Reusable Components
 
 | Component | Workflow | Latest Tag Prefix | Description | Documentation |
