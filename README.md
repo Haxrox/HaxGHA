@@ -2,8 +2,7 @@
 
 A collection of reusable GitHub Actions workflows for CI gating and semantic versioning releases.
 
-[![CI Gate](https://github.com/Haxrox/HaxGHA/actions/workflows/ci-gate.yml/badge.svg)](https://github.com/Haxrox/HaxGHA/actions/workflows/ci-gate.yml)
-[![Release Workflow](https://github.com/Haxrox/HaxGHA/actions/workflows/release.yml/badge.svg)](https://github.com/Haxrox/HaxGHA/actions/workflows/release.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/Haxrox/HaxGHA/ci-gate.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Haxrox/HaxGHA/actions/workflows/ci-gate.yml)
 [![CI Gate Release](https://img.shields.io/github/v/tag/Haxrox/HaxGHA?filter=ci-gate-v*&sort=semver&label=ci-gate&color=2ea44f&style=flat-square)](https://github.com/Haxrox/HaxGHA/releases?q=ci-gate)
 [![Release Tag](https://img.shields.io/github/v/tag/Haxrox/HaxGHA?filter=release-v*&sort=semver&label=release&color=0969da&style=flat-square)](https://github.com/Haxrox/HaxGHA/releases?q=release)
 [![Lint & Security](https://img.shields.io/badge/lint-actionlint%20%2B%20zizmor-blue?logo=githubactions&style=flat-square)](https://github.com/Haxrox/HaxGHA/actions/workflows/ci.yml)
