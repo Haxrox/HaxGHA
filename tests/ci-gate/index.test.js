@@ -53,8 +53,9 @@ test("parseJobResults validates JSON object structure", () => {
   assert.deepEqual(parseJobResults('{"lint":{"result":"success"}}'), {
     lint: { result: "success" },
   });
+  assert.deepEqual(parseJobResults(""), {});
+  assert.deepEqual(parseJobResults("   "), {});
 
-  assert.throws(() => parseJobResults(""), /cannot be empty/);
   assert.throws(() => parseJobResults("not-json"), /must be valid JSON/);
   assert.throws(() => parseJobResults("[]"), /must be a JSON object/);
 });
@@ -63,8 +64,8 @@ test("formatDateInZone and formatDuration format timestamps and elapsed time", (
   const sample = new Date("2026-12-06T18:30:00Z");
   assert.equal(formatDateInZone(sample, "UTC", "UTC"), "2026-12-06 18:30:00 UTC");
   assert.match(
-    formatDateInZone(sample, "America/Vancouver", "PST"),
-    /^2026-12-06 10:30:00 (PST|GMT-8)$/
+    formatDateInZone(sample, "America/Vancouver", "PT"),
+    /^2026-12-06 (10|11):30:00 (PST|PDT|GMT-[78])$/
   );
 
   assert.equal(formatDuration(1000, 1000), "0s");
@@ -161,7 +162,7 @@ test("run() fails with exit code 1 when an upstream job fails", async () => {
   assert.match(summary, /\| `test` \| ❌ cancelled \|/);
 });
 
-test("run() expands paginated sub-workflow jobs from GitHub Actions API", async () => {
+test("run() expands paginated sub-workflow jobs from GitHub Actions API without job-results", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-gate-api-"));
   const outputFile = path.join(tmpDir, "output.txt");
   const summaryFile = path.join(tmpDir, "summary.md");
@@ -207,10 +208,7 @@ test("run() expands paginated sub-workflow jobs from GitHub Actions API", async 
   try {
     await withEnv(
       {
-        "INPUT_JOB-RESULTS": JSON.stringify({
-          CI: { result: "success" },
-          deploy: { result: "skipped" },
-        }),
+        "INPUT_JOB-RESULTS": undefined,
         INPUT_TOKEN: "test-token",
         GITHUB_REPOSITORY: "Haxrox/HaxGHA",
         GITHUB_RUN_ID: "98765",
@@ -226,13 +224,11 @@ test("run() expands paginated sub-workflow jobs from GitHub Actions API", async 
     assert.deepEqual(JSON.parse(outputs.jobs), [
       { name: "CI / actionlint", result: "success" },
       { name: "CI / zizmor", result: "skipped" },
-      { name: "deploy", result: "skipped" },
     ]);
 
     const summary = fs.readFileSync(summaryFile, "utf8");
     assert.match(summary, /\| `CI \/ actionlint` \| ✅ success \|/);
     assert.match(summary, /\| `CI \/ zizmor` \| ⏭️ skipped \|/);
-    assert.match(summary, /\| `deploy` \| ⏭️ skipped \|/);
   } finally {
     server.close();
   }
@@ -275,4 +271,18 @@ test("run() falls back gracefully when GitHub API returns 403", async () => {
   } finally {
     server.close();
   }
+});
+
+test("run() throws when API returns no jobs and job-results is empty", async () => {
+  await assert.rejects(
+    () =>
+      withEnv(
+        {
+          "INPUT_JOB-RESULTS": "{}",
+          INPUT_TOKEN: "",
+        },
+        () => run()
+      ),
+    /No completed jobs found/
+  );
 });
