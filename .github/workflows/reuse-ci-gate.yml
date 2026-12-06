@@ -4,105 +4,45 @@ on:
   workflow_call:
     inputs:
       job-results:
-        description: "JSON object of upstream job results (e.g. toJSON(needs))"
+        description: "Optional JSON object of upstream job results (e.g. toJSON(needs)) as fallback"
         type: string
-        required: true
+        required: false
+        default: "{}"
+    outputs:
+      status:
+        description: "'passed' if all evaluated jobs succeeded or were skipped; 'failed' otherwise"
+        value: ${{ jobs.ci-gate.outputs.status }}
+      failed-count:
+        description: "Number of upstream jobs that did not succeed"
+        value: ${{ jobs.ci-gate.outputs.failed-count }}
+      duration:
+        description: "Formatted elapsed duration of the gate evaluation"
+        value: ${{ jobs.ci-gate.outputs.duration }}
+      jobs:
+        description: "JSON array of evaluated { name, result } objects"
+        value: ${{ jobs.ci-gate.outputs.jobs }}
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      status: ${{ steps.gate.outputs.status }}
+      failed-count: ${{ steps.gate.outputs.failed-count }}
+      duration: ${{ steps.gate.outputs.duration }}
+      jobs: ${{ steps.gate.outputs.jobs }}
     steps:
-      - name: Verify all CI jobs succeeded
-        shell: bash
-        env:
-          RESULTS_JSON: ${{ inputs.job-results }}
-        run: |
-          set -euo pipefail
-
-          START_EPOCH=$(date -u +%s)
-          START_TIME_UTC=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          START_TIME_PCT=$(TZ="America/Vancouver" date +"%Y-%m-%d %H:%M:%S %Z")
-
-          FAILED=0
-          ROWS=""
-
-          while IFS=$'\t' read -r job_key result; do
-            case "${result}" in
-              success)
-                printf '::notice title=CI Gate::✅ %s: %s\n' "${job_key}" "${result}"
-                STATUS_BADGE="✅ ${result}"
-                ;;
-              skipped)
-                printf '::warning title=CI Gate::⏭️ %s: skipped\n' "${job_key}"
-                STATUS_BADGE="⏭️ skipped"
-                ;;
-              *)
-                printf '::error title=CI Gate::❌ %s: %s\n' "${job_key}" "${result}"
-                STATUS_BADGE="❌ ${result}"
-                FAILED=$((FAILED + 1))
-                ;;
-            esac
-
-            # shellcheck disable=SC2016
-            row_line=$(printf '| `%s` | %s |' "${job_key}" "${STATUS_BADGE}")
-            if [[ -z "${ROWS}" ]]; then
-              ROWS="${row_line}"
-            else
-              ROWS="${ROWS}"$'\n'"${row_line}"
-            fi
-          done < <(
-            printf '%s\n' "${RESULTS_JSON}" | jq -r '
-              to_entries[] |
-              [.key, (.value.result // "unknown")] | @tsv
-            '
-          )
-
-          END_EPOCH=$(date -u +%s)
-          ELAPSED=$((END_EPOCH - START_EPOCH))
-          MINS=$((ELAPSED / 60))
-          SECS=$((ELAPSED % 60))
-          if [[ "${MINS}" -gt 0 ]]; then
-            DURATION="${MINS}m ${SECS}s (${ELAPSED}s)"
-          else
-            DURATION="${ELAPSED}s"
-          fi
-
-          if [[ "${FAILED}" -ne 0 ]]; then
-            EXIT_CODE=1
-            STATUS_LINE="❌ Failed (exit code ${EXIT_CODE})"
-            ERROR_MSG="One or more upstream CI jobs did not succeed (failed/unsuccessful jobs: ${FAILED})."
-          else
-            EXIT_CODE=0
-            STATUS_LINE="✅ Passed (exit code 0)"
-            ERROR_MSG="None"
-          fi
-
-          {
-            printf "## CI Gate Report\n\n"
-            printf "| Metric | Value |\n"
-            printf "|---|---|\n"
-            printf "| **Gate Status** | %s |\n" "${STATUS_LINE}"
-            printf "| **Start Time (Vancouver)** | \`%s\` |\n" "${START_TIME_PCT}"
-            printf "| **Start Time (UTC)** | \`%s\` |\n" "${START_TIME_UTC}"
-            printf "| **Duration** | \`%s\` |\n" "${DURATION}"
-            if [[ "${EXIT_CODE}" -ne 0 ]]; then
-              printf "| **Error Code** | \`%s\` |\n" "${EXIT_CODE}"
-              printf "| **Error Message** | %s |\n" "${ERROR_MSG}"
-            fi
-
-            printf "\n### Job Results\n\n"
-            printf "| Check | Status |\n"
-            printf "|---|---|\n"
-            if [[ -n "${ROWS}" ]]; then
-              printf "%s\n" "${ROWS}"
-            fi
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-          if [[ "${EXIT_CODE}" -ne 0 ]]; then
-            printf '::error::%s (status code: %s)\n' "${ERROR_MSG}" "${EXIT_CODE}"
-            printf '%s\n' "CI Gate failed because one or more upstream jobs did not succeed."
-            exit "${EXIT_CODE}"
-          fi
+      - name: CI-Gate
+        id: gate
+        uses: $/actions/ci-gate
+        with:
+          job-results: ${{ inputs.job-results }}
+          token: ${{ github.token }}
