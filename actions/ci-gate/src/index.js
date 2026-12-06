@@ -15,7 +15,7 @@ class GateFailedError extends Error {
 function getInput(name, { required = false, defaultValue = "" } = {}) {
   const envKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
   const raw = process.env[envKey];
-  const value = raw !== undefined ? raw.trim() : defaultValue;
+  const value = raw !== undefined && raw.trim() !== "" ? raw.trim() : defaultValue;
 
   if (required && !value) {
     throw new Error(`Input required and not supplied: ${name}`);
@@ -237,9 +237,9 @@ async function run() {
   const startDate = new Date();
   const startMs = startDate.getTime();
   const startTimeUtc = formatDateInZone(startDate, "UTC", "UTC");
-  const startTimePct = formatDateInZone(startDate, "America/Vancouver", "PST");
+  const startTimePct = formatDateInZone(startDate, "America/Vancouver", "PT");
 
-  const jobResults = parseJobResults(getInput("job-results", { required: true }));
+  const jobResults = parseJobResults(getInput("job-results", { defaultValue: "{}" }));
   const token = getInput("token");
   const repo = process.env.GITHUB_REPOSITORY || "";
   const runId = process.env.GITHUB_RUN_ID || "";
