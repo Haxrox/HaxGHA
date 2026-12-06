@@ -63,6 +63,7 @@ jobs:
 
   node-test:
     name: Node Test
+    needs: [node-lint]
     runs-on: ubuntu-latest
     permissions:
       contents: read
