@@ -1,0 +1,29 @@
+name: "HaxGHA Preflight Gate"
+description: "Evaluates whether a specific job or matrix leg should run based on the JSON output from HaxGHA preflight."
+
+inputs:
+  jobs:
+    description: "JSON object output from preflight (e.g. needs.preflight.outputs.jobs or inputs.jobs)"
+    required: false
+    default: "{}"
+  job-key:
+    description: "Primary key to look up in the jobs map (e.g. 'CI.node-check-ci-gate')"
+    required: true
+  fallback-key:
+    description: "Optional parent/group key to check if job-key is not present (e.g. 'CI.node-check')"
+    required: false
+    default: ""
+  default-when-empty:
+    description: "Whether to allow execution ('true' or 'false') when jobs is '{}' or empty (e.g. workflow_dispatch)"
+    required: false
+    default: "true"
+
+outputs:
+  run:
+    description: "'true' if the job/matrix leg should run, 'false' if it should be skipped"
+  matched-key:
+    description: "The key from jobs that determined the decision (or 'default' when jobs is empty)"
+
+runs:
+  using: "node24"
+  main: "src/index.js"
