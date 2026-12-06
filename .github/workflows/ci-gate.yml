@@ -47,6 +47,12 @@ jobs:
             - "tests/preflight/**"
             - "package*.json"
             - "eslint.config.*"
+        CI.node-check-preflight-gate:
+          filters:
+            - "actions/preflight-gate/**"
+            - "tests/preflight-gate/**"
+            - "package*.json"
+            - "eslint.config.*"
 
   ci:
     name: CI
@@ -57,6 +63,8 @@ jobs:
       contents: read
       actions: read
       security-events: write
+    with:
+      jobs: ${{ needs.preflight.outputs.jobs }}
 
   ci-gate:
     name: CI Gate

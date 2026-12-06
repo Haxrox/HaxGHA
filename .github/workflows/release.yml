@@ -28,11 +28,18 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
 jobs:
   setup:
     runs-on: ubuntu-latest
     permissions:
       contents: none
+      actions: none
+      pull-requests: none
     outputs:
       version-prefix: ${{ steps.prefix.outputs.value }}
     steps:
