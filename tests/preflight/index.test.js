@@ -10,8 +10,8 @@ const { test } = require("node:test");
 
 const {
   branchMatches,
-  evaluateFilters,
-  parseFilters,
+  evaluateJobs,
+  parseJobsConfig,
   parseTargetBranches,
   pathMatches,
   run,
@@ -51,26 +51,65 @@ async function withEnv(vars, fn) {
   }
 }
 
-test("parseFilters parses indented YAML block lists, inline arrays, comments, and JSON", () => {
-  const yamlInput = `
-    # Subjob filters
+test("parseJobsConfig parses mapping syntax, list syntax, overrides, and JSON", () => {
+  const mappingYaml = `
+    # Mapping syntax
     CI.actionlint:
-      - ".github/**"
-      - "actions/**"
-    CI.test-preflight: ["actions/preflight/**", "tests/preflight/**"] # inline array
+      filters:
+        - ".github/**"
+        - "actions/**"
+      override: true
+    CI.node-check-ci-gate:
+      filters: ["actions/ci-gate/**"]
+      override: false
+    CI.zizmor:
+      filters:
+        - ".github/**"
   `;
 
-  assert.deepEqual(parseFilters(yamlInput), {
-    "CI.actionlint": [".github/**", "actions/**"],
-    "CI.test-preflight": ["actions/preflight/**", "tests/preflight/**"],
+  assert.deepEqual(parseJobsConfig(mappingYaml), {
+    "CI.actionlint": {
+      filters: [".github/**", "actions/**"],
+      override: true,
+    },
+    "CI.node-check-ci-gate": {
+      filters: ["actions/ci-gate/**"],
+      override: false,
+    },
+    "CI.zizmor": {
+      filters: [".github/**"],
+      override: undefined,
+    },
+  });
+
+  const listYaml = `
+    - CI.actionlint:
+        filters:
+          - ".github/**"
+        override: true
+    - CI.node-check-preflight:
+        filters:
+          - "actions/preflight/**"
+        override: false
+  `;
+
+  assert.deepEqual(parseJobsConfig(listYaml), {
+    "CI.actionlint": {
+      filters: [".github/**"],
+      override: true,
+    },
+    "CI.node-check-preflight": {
+      filters: ["actions/preflight/**"],
+      override: false,
+    },
   });
 
   assert.deepEqual(
-    parseFilters('{"CI.zizmor":[".github/**","actions/**"]}'),
-    { "CI.zizmor": [".github/**", "actions/**"] }
+    parseJobsConfig('{"CI.zizmor":{"filters":[".github/**"],"override":false}}'),
+    { "CI.zizmor": { filters: [".github/**"], override: false } }
   );
-  assert.deepEqual(parseFilters(""), {});
-  assert.throws(() => parseFilters("{bad-json"), /JSON is invalid/);
+  assert.deepEqual(parseJobsConfig(""), {});
+  assert.throws(() => parseJobsConfig("{bad-json"), /JSON is invalid/);
 });
 
 test("parseTargetBranches supports newline, comma, and JSON formats", () => {
@@ -79,27 +118,27 @@ test("parseTargetBranches supports newline, comma, and JSON formats", () => {
   assert.deepEqual(parseTargetBranches('["main","staging"]'), ["main", "staging"]);
 });
 
-test("pathMatches, branchMatches, and evaluateFilters handle subjobs, globs, and negations", () => {
+test("evaluateJobs applies per-job override before path glob matching", () => {
   assert.equal(pathMatches(".github/workflows/ci.yml", [".github/**"]), true);
   assert.equal(pathMatches("docs/readme.md", ["**", "!docs/**"]), false);
   assert.equal(branchMatches("main", ["main", "release/*"]), true);
 
-  const filters = {
-    "CI.actionlint": [".github/**", "actions/**"],
-    "CI.test-ci-gate": ["actions/ci-gate/**", "tests/ci-gate/**"],
-    "CI.test-preflight": ["actions/preflight/**", "tests/preflight/**"],
+  const configs = {
+    "CI.actionlint": { filters: [".github/**"], override: undefined },
+    "CI.force-run": { filters: ["never-matches/**"], override: true },
+    "CI.force-skip": { filters: [".github/**"], override: false },
   };
 
-  const result = evaluateFilters(filters, ["actions/preflight/src/index.js"]);
+  const result = evaluateJobs(configs, [".github/workflows/ci.yml"]);
   assert.deepEqual(result.jobs, {
     "CI.actionlint": true,
-    "CI.test-ci-gate": false,
-    "CI.test-preflight": true,
+    "CI.force-run": true,
+    "CI.force-skip": false,
   });
-  assert.deepEqual(result.matchedJobs, ["CI.actionlint", "CI.test-preflight"]);
+  assert.deepEqual(result.matchedJobs, ["CI.actionlint", "CI.force-run"]);
 });
 
-test("run() controls subjobs per changed file and skips when only docs change", async () => {
+test("run() controls subjobs via path filters and per-job overrides on PRs", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "preflight-subjobs-"));
   const outputFile = path.join(tmpDir, "output.txt");
   const summaryFile = path.join(tmpDir, "summary.md");
@@ -127,19 +166,23 @@ test("run() controls subjobs per changed file and skips when only docs change", 
   const { port } = server.address();
   const baseApiUrl = `http://127.0.0.1:${port}`;
 
-  const filters = `
+  const jobsConfig = `
     CI.actionlint:
-      - ".github/**"
-      - "actions/**"
+      filters:
+        - ".github/**"
+        - "actions/**"
     CI.zizmor:
-      - ".github/**"
-      - "actions/**"
-    CI.test-ci-gate:
-      - "actions/ci-gate/**"
-      - "tests/ci-gate/**"
-    CI.test-preflight:
-      - "actions/preflight/**"
-      - "tests/preflight/**"
+      filters:
+        - ".github/**"
+        - "actions/**"
+    CI.node-check-ci-gate:
+      filters:
+        - "actions/ci-gate/**"
+        - "tests/ci-gate/**"
+    CI.node-check-preflight:
+      filters:
+        - "actions/preflight/**"
+        - "tests/preflight/**"
   `;
 
   try {
@@ -149,7 +192,7 @@ test("run() controls subjobs per changed file and skips when only docs change", 
 
     await withEnv(
       {
-        INPUT_FILTERS: filters,
+        INPUT_JOBS: jobsConfig,
         "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "pull_request",
@@ -167,8 +210,8 @@ test("run() controls subjobs per changed file and skips when only docs change", 
     assert.deepEqual(JSON.parse(skippedOutputs.jobs), {
       "CI.actionlint": false,
       "CI.zizmor": false,
-      "CI.test-ci-gate": false,
-      "CI.test-preflight": false,
+      "CI.node-check-ci-gate": false,
+      "CI.node-check-preflight": false,
     });
 
     // 2. Workflow-only PR enables CI.actionlint & CI.zizmor while skipping Node test subjobs
@@ -178,7 +221,7 @@ test("run() controls subjobs per changed file and skips when only docs change", 
 
     await withEnv(
       {
-        INPUT_FILTERS: filters,
+        INPUT_JOBS: jobsConfig,
         "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "pull_request",
@@ -196,21 +239,64 @@ test("run() controls subjobs per changed file and skips when only docs change", 
     assert.deepEqual(JSON.parse(workflowOutputs.jobs), {
       "CI.actionlint": true,
       "CI.zizmor": true,
-      "CI.test-ci-gate": false,
-      "CI.test-preflight": false,
+      "CI.node-check-ci-gate": false,
+      "CI.node-check-preflight": false,
     });
-    assert.deepEqual(JSON.parse(workflowOutputs["matched-jobs"]), [
-      "CI.actionlint",
-      "CI.zizmor",
-    ]);
 
     const summary = fs.readFileSync(summaryFile, "utf8");
     assert.match(summary, /## Preflight Report/);
-    assert.match(summary, /\| `CI\.actionlint` \| ✅ true \|/);
-    assert.match(summary, /\| `CI\.test-ci-gate` \| ⏭️ false \|/);
+    assert.match(summary, /\| `CI\.actionlint` \| ✅ true \| path filter \|/);
   } finally {
     server.close();
   }
+});
+
+test("run() uses per-job overrides on workflow_dispatch without needing file diffs", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "preflight-override-"));
+  const outputFile = path.join(tmpDir, "output.txt");
+  const summaryFile = path.join(tmpDir, "summary.md");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+
+  const releaseJobsConfig = `
+    CI.actionlint:
+      filters:
+        - ".github/**"
+        - "actions/**"
+      override: true
+    CI.node-check-ci-gate:
+      filters:
+        - "actions/ci-gate/**"
+      override: true
+    CI.node-check-preflight:
+      filters:
+        - "actions/preflight/**"
+      override: false
+  `;
+
+  await withEnv(
+    {
+      INPUT_JOBS: releaseJobsConfig,
+      "INPUT_SKIP-PR-MERGE-TO-TARGET": "false",
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_REF_NAME: "main",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    },
+    () => run()
+  );
+
+  const outputs = parseGhaOutputs(outputFile);
+  assert.equal(outputs["should-run"], "true");
+  assert.deepEqual(JSON.parse(outputs.jobs), {
+    "CI.actionlint": true,
+    "CI.node-check-ci-gate": true,
+    "CI.node-check-preflight": false,
+  });
+
+  const summary = fs.readFileSync(summaryFile, "utf8");
+  assert.match(summary, /\| `CI\.node-check-ci-gate` \| ✅ true \| override \(`true`\) \|/);
+  assert.match(summary, /\| `CI\.node-check-preflight` \| ⏭️ false \| override \(`false`\) \|/);
 });
 
 test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=false on PR merge to target branch", async () => {
@@ -267,12 +353,14 @@ test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=fal
   const { port } = server.address();
   const baseApiUrl = `http://127.0.0.1:${port}`;
 
-  const filters = `
+  const jobsConfig = `
     CI.actionlint:
-      - ".github/**"
-      - "actions/**"
-    CI.test-preflight:
-      - "actions/preflight/**"
+      filters:
+        - ".github/**"
+        - "actions/**"
+    CI.node-check-preflight:
+      filters:
+        - "actions/preflight/**"
   `;
 
   const origCwd = process.cwd();
@@ -287,7 +375,7 @@ test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=fal
 
     await withEnv(
       {
-        INPUT_FILTERS: filters,
+        INPUT_JOBS: jobsConfig,
         "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         "INPUT_TARGET-BRANCHES": "main",
         INPUT_TOKEN: "test-token",
@@ -315,7 +403,7 @@ test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=fal
 
     await withEnv(
       {
-        INPUT_FILTERS: filters,
+        INPUT_JOBS: jobsConfig,
         "INPUT_SKIP-PR-MERGE-TO-TARGET": "false",
         "INPUT_TARGET-BRANCHES": "main",
         INPUT_TOKEN: "test-token",
@@ -335,7 +423,7 @@ test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=fal
     assert.equal(runOutputs["should-run"], "true");
     assert.deepEqual(JSON.parse(runOutputs.jobs), {
       "CI.actionlint": true,
-      "CI.test-preflight": false,
+      "CI.node-check-preflight": false,
     });
   } finally {
     process.chdir(origCwd);
