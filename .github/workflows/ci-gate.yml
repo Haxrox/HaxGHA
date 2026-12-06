@@ -21,7 +21,6 @@ jobs:
   preflight:
     uses: $/.github/workflows/reuse-preflight.yml
     with:
-      skip-pr-merge-to-main: true
       target-branches: "main"
       filters: |
         CI.actionlint:
