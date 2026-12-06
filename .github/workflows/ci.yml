@@ -3,6 +3,9 @@ name: CI
 on:
   workflow_call:
 
+env:
+  NODE_VERSION: 24
+
 jobs:
   actionlint:
     name: GHA Lint
@@ -12,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Download actionlint
         id: get_actionlint
@@ -20,7 +25,10 @@ jobs:
       - name: Check workflow files
         env:
           ACTIONLINT_EXECUTABLE: ${{ steps.get_actionlint.outputs.executable }}
-        run: ${ACTIONLINT_EXECUTABLE} -color -ignore '\$/\.github'
+        run: >-
+          ${ACTIONLINT_EXECUTABLE} -color
+          -ignore '\$/\.github'
+          -ignore '\$/actions'
         shell: bash
 
   zizmor:
@@ -33,6 +41,62 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Run zizmor
         uses: zizmorcore/zizmor-action@v0.9.2
+
+  node-lint:
+    name: Node Lint (${{ matrix.action }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        action: &node-actions
+          - "ci-gate"
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run linter
+        run: npm run lint:${{ matrix.action }}
+
+  node-test:
+    name: Node Test (${{ matrix.action }})
+    needs: [node-lint]
+    strategy:
+      matrix:
+        action: *node-actions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm run test:${{ matrix.action }}

@@ -1,0 +1,26 @@
+name: "CI Gate"
+description: "Evaluates upstream job and sub-workflow results, emits annotations and a step summary, and fails if any required job did not succeed."
+
+inputs:
+  job-results:
+    description: "Optional JSON object of upstream job results (e.g. toJSON(needs)) used as a fallback if the workflow run jobs API is unavailable"
+    required: false
+    default: "{}"
+  token:
+    description: "GitHub token used to query workflow run jobs for automatic job discovery"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  status:
+    description: "'passed' if all evaluated jobs succeeded or were skipped; 'failed' otherwise"
+  failed-count:
+    description: "Number of upstream jobs that did not succeed"
+  duration:
+    description: "Formatted elapsed duration of the gate evaluation"
+  jobs:
+    description: "JSON array of evaluated { name, result } objects"
+
+runs:
+  using: "node20"
+  main: "src/index.js"

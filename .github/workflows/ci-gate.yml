@@ -2,13 +2,9 @@ name: CI Gate
 
 on:
   pull_request:
-    paths:
-      - ".github/**"
-      - "actions/**"
+    branches:
+      - main
   push:
-    paths:
-      - ".github/**"
-      - "actions/**"
     branches:
       - main
   workflow_dispatch:
@@ -19,6 +15,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   ci:
