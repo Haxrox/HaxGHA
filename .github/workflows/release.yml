@@ -60,8 +60,6 @@ jobs:
               ;;
           esac
 
-          echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
-
   preflight:
     needs: [setup]
     uses: $/.github/workflows/reuse-preflight.yml
