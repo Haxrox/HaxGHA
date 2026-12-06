@@ -22,23 +22,27 @@ jobs:
     uses: $/.github/workflows/reuse-preflight.yml
     with:
       target-branches: "main"
-      filters: |
+      jobs: |
         CI.actionlint:
-          - ".github/**"
-          - "actions/**"
+          filters:
+            - ".github/**"
+            - "actions/**"
         CI.zizmor:
-          - ".github/**"
-          - "actions/**"
+          filters:
+            - ".github/**"
+            - "actions/**"
         CI.node-check-ci-gate:
-          - "actions/ci-gate/**"
-          - "tests/ci-gate/**"
-          - "package*.json"
-          - "eslint.config.*"
+          filters:
+            - "actions/ci-gate/**"
+            - "tests/ci-gate/**"
+            - "package*.json"
+            - "eslint.config.*"
         CI.node-check-preflight:
-          - "actions/preflight/**"
-          - "tests/preflight/**"
-          - "package*.json"
-          - "eslint.config.*"
+          filters:
+            - "actions/preflight/**"
+            - "tests/preflight/**"
+            - "package*.json"
+            - "eslint.config.*"
 
   ci:
     name: CI

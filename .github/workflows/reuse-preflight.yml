@@ -3,8 +3,8 @@ name: Reusable Preflight
 on:
   workflow_call:
     inputs:
-      filters:
-        description: "YAML dictionary or JSON object mapping job/subjob keys to path glob arrays"
+      jobs:
+        description: "YAML or JSON configuration mapping job/subjob keys to { filters, override }"
         type: string
         required: false
         default: ""
@@ -26,7 +26,7 @@ on:
         description: "JSON object mapping each configured job/subjob key to a boolean"
         value: ${{ jobs.preflight.outputs.jobs }}
       matched-jobs:
-        description: "JSON array of job/subjob keys whose filters matched changed files"
+        description: "JSON array of job/subjob keys enabled by override or path filter match"
         value: ${{ jobs.preflight.outputs.matched-jobs }}
       skip-reason:
         description: "Human-readable reason why CI was skipped"
@@ -34,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   preflight:
@@ -41,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       should-run: ${{ steps.check.outputs.should-run }}
       jobs: ${{ steps.check.outputs.jobs }}
@@ -54,9 +56,9 @@ jobs:
 
       - name: Evaluate preflight checks
         id: check
-        uses: $/actions/preflight
+        uses: ./actions/preflight
         with:
-          filters: ${{ inputs.filters }}
+          jobs: ${{ inputs.jobs }}
           skip-pr-merge-to-target: ${{ inputs.skip-pr-merge-to-target }}
           target-branches: ${{ inputs.target-branches }}
           token: ${{ github.token }}

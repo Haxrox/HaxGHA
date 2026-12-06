@@ -11,6 +11,8 @@ on:
         options:
           - ci-gate
           - release
+          - preflight
+          - preflight-gate
       release_type:
         description: "Version increment"
         type: choice
@@ -27,13 +29,6 @@ on:
         default: ""
 
 jobs:
-  ci:
-    uses: $/.github/workflows/ci.yml
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-
   setup:
     runs-on: ubuntu-latest
     permissions:
@@ -48,24 +43,48 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-
           case "${TARGET}" in
-            ci-gate)
-              PREFIX="ci-gate"
-              ;;
-            release)
-              PREFIX="release"
+            ci-gate|preflight|preflight-gate|release)
+              printf 'value=%s\n' "${TARGET}" >> "${GITHUB_OUTPUT}"
               ;;
             *)
-              echo "::error::Unsupported release target: '${TARGET}'"
+              printf '::error::Unsupported release target: %s\n' "${TARGET}"
               exit 1
               ;;
           esac
 
           echo "value=${PREFIX}" >> "${GITHUB_OUTPUT}"
 
+  preflight:
+    needs: [setup]
+    uses: $/.github/workflows/reuse-preflight.yml
+    with:
+      jobs: |
+        CI.actionlint:
+          override: true
+        CI.zizmor:
+          override: true
+        CI.node-check-ci-gate:
+          override: ${{ inputs.target == 'ci-gate' }}
+        CI.node-check-preflight:
+          override: ${{ inputs.target == 'preflight' }}
+        CI.node-check-preflight-gate:
+          override: ${{ inputs.target == 'preflight-gate' }}
+
+  ci:
+    needs: [setup, preflight]
+    uses: $/.github/workflows/ci.yml
+    if: ${{ needs.preflight.outputs.should-run == 'true'}}
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    with:
+      jobs: ${{ needs.preflight.outputs.jobs }}
+
   release:
     needs: [ci, setup]
+    if: ${{ !cancelled() }}
     uses: $/.github/workflows/reuse-release.yml
     permissions:
       contents: write

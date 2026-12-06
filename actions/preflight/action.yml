@@ -1,12 +1,12 @@
-name: "HaxGHA Preflight"
-description: "Skips redundant post-merge CI on target branches and outputs per-job/subjob booleans based on changed file filters."
+name: "Preflight"
+description: "Skips redundant post-merge CI on target branches and outputs per-job/subjob booleans based on path filters and overrides."
 
 inputs:
-  filters:
-    description: "YAML dictionary or JSON object mapping job/subjob keys (e.g. 'CI.actionlint') to path glob arrays"
+  jobs:
+    description: "YAML or JSON configuration mapping job/subjob keys to { filters, override }"
     required: false
     default: ""
-  skip-pr-merge-to-main:
+  skip-pr-merge-to-target:
     description: "Whether to skip CI when a PR is merged into a target branch (e.g. main)"
     required: false
     default: "true"
@@ -25,7 +25,7 @@ outputs:
   jobs:
     description: "JSON object mapping each configured job/subjob key to a boolean (e.g. {\"CI.actionlint\":true})"
   matched-jobs:
-    description: "JSON array of job/subjob keys whose filters matched changed files"
+    description: "JSON array of job/subjob keys enabled by override or path filter match"
   skip-reason:
     description: "Human-readable reason why CI was skipped (empty when should-run is 'true')"
 

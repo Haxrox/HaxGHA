@@ -69,84 +69,156 @@ function stripUnquotedComment(line) {
   return line;
 }
 
-function parseSimpleYamlDict(raw) {
+function parseInlineArray(rawArray) {
+  const inner = rawArray.slice(1, -1).trim();
+  if (!inner) return [];
+  return inner.split(",").map((item) => unquote(item)).filter(Boolean);
+}
+
+function parseOverrideValue(rawVal, jobKey) {
+  if (rawVal === undefined || rawVal === null) return undefined;
+  if (typeof rawVal === "boolean") return rawVal;
+
+  const trimmed = unquote(String(rawVal)).toLowerCase();
+  if (!trimmed || trimmed === "null" || trimmed === "undefined") {
+    return undefined;
+  }
+  if (["true", "1", "yes"].includes(trimmed)) return true;
+  if (["false", "0", "no"].includes(trimmed)) return false;
+
+  throw new Error(`Invalid 'override' value for '${jobKey}': expected boolean, got '${rawVal}'`);
+}
+
+function parseJobsYaml(raw) {
   const lines = raw.split(/\r?\n/);
   const result = {};
-  let currentKey = null;
+  let currentJob = null;
 
   for (const rawLine of lines) {
     const cleaned = stripUnquotedComment(rawLine);
     const trimmed = cleaned.trim();
     if (!trimmed) continue;
 
-    // List item under current key: `- "src/**"`
-    if (trimmed.startsWith("- ")) {
-      if (currentKey === null) {
-        throw new Error(`List item found before any key in filters near: ${rawLine}`);
+    // Strip optional leading `- ` (supports both `CI.actionlint:` and `- CI.actionlint:`)
+    const hasDash = trimmed.startsWith("- ");
+    const body = hasDash ? trimmed.slice(2).trim() : trimmed;
+
+    // Check if this is a `key: value` line (excluding quoted globs that happen to contain `:`)
+    const isQuoted =
+      (body.startsWith('"') && body.endsWith('"')) ||
+      (body.startsWith("'") && body.endsWith("'"));
+    const colonIdx = isQuoted ? -1 : body.indexOf(":");
+
+    // Glob list item under current job (e.g. `- ".github/**"`)
+    if (hasDash && colonIdx === -1) {
+      if (currentJob === null) {
+        throw new Error(`Filter item found before any job key near: ${rawLine}`);
       }
-      const item = unquote(trimmed.slice(2));
+      const item = unquote(body);
       if (item) {
-        result[currentKey].push(item);
+        result[currentJob].filters.push(item);
       }
       continue;
     }
 
-    // Dictionary key: `job-name:` or `job-name: ["a/**", "b/**"]`
-    const colonIdx = trimmed.indexOf(":");
     if (colonIdx === -1) {
-      throw new Error(`Unsupported YAML syntax in filters near: ${rawLine}`);
+      throw new Error(`Unsupported YAML syntax in jobs near: ${rawLine}`);
     }
 
-    currentKey = unquote(trimmed.slice(0, colonIdx));
-    if (!currentKey) {
-      throw new Error(`Empty key in filters near: ${rawLine}`);
+    const key = unquote(body.slice(0, colonIdx));
+    const rest = body.slice(colonIdx + 1).trim();
+
+    if (!key) {
+      throw new Error(`Empty key in jobs near: ${rawLine}`);
     }
 
-    const rest = trimmed.slice(colonIdx + 1).trim();
-    if (!rest) {
-      result[currentKey] = [];
-    } else if (rest.startsWith("[") && rest.endsWith("]")) {
-      const inner = rest.slice(1, -1).trim();
-      result[currentKey] = inner
-        ? inner.split(",").map((item) => unquote(item)).filter(Boolean)
-        : [];
-    } else {
-      result[currentKey] = [unquote(rest)];
+    // Sub-property `filters:` on current job
+    if (key === "filters") {
+      if (currentJob === null) {
+        throw new Error(`'filters' found before any job key near: ${rawLine}`);
+      }
+      if (!rest) {
+        // Block list items follow on subsequent lines
+      } else if (rest.startsWith("[") && rest.endsWith("]")) {
+        result[currentJob].filters.push(...parseInlineArray(rest));
+      } else {
+        const single = unquote(rest);
+        if (single) result[currentJob].filters.push(single);
+      }
+      continue;
+    }
+
+    // Sub-property `override:` on current job
+    if (key === "override") {
+      if (currentJob === null) {
+        throw new Error(`'override' found before any job key near: ${rawLine}`);
+      }
+      result[currentJob].override = parseOverrideValue(rest, currentJob);
+      continue;
+    }
+
+    // Otherwise, start a new job/subjob entry
+    currentJob = key;
+    result[currentJob] = {
+      filters: [],
+      override: undefined,
+    };
+
+    // Optional shorthand: `CI.actionlint: [".github/**"]`
+    if (rest) {
+      if (rest.startsWith("[") && rest.endsWith("]")) {
+        result[currentJob].filters.push(...parseInlineArray(rest));
+      } else {
+        result[currentJob].filters.push(unquote(rest));
+      }
     }
   }
 
   return result;
 }
 
-function parseFilters(raw) {
+function parseJobsConfig(raw) {
   const trimmed = (raw || "").trim();
   if (!trimmed) {
     return {};
   }
 
-  let parsed;
   if (trimmed.startsWith("{")) {
+    let parsed;
     try {
       parsed = JSON.parse(trimmed);
     } catch (err) {
-      throw new Error(`Input 'filters' JSON is invalid: ${err.message}`);
+      throw new Error(`Input 'jobs' JSON is invalid: ${err.message}`);
     }
-  } else {
-    parsed = parseSimpleYamlDict(trimmed);
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Input 'jobs' must be a JSON object mapping job keys to { filters, override }.");
+    }
+
+    const normalized = {};
+    for (const [jobKey, spec] of Object.entries(parsed)) {
+      if (Array.isArray(spec)) {
+        normalized[jobKey] = {
+          filters: spec.map((p) => String(p).trim()).filter(Boolean),
+          override: undefined,
+        };
+      } else if (spec && typeof spec === "object") {
+        const rawFilters = spec.filters === undefined ? [] : spec.filters;
+        if (!Array.isArray(rawFilters)) {
+          throw new Error(`'filters' for job '${jobKey}' must be an array of glob patterns.`);
+        }
+        normalized[jobKey] = {
+          filters: rawFilters.map((p) => String(p).trim()).filter(Boolean),
+          override: parseOverrideValue(spec.override, jobKey),
+        };
+      } else {
+        throw new Error(`Configuration for job '${jobKey}' must be an object with 'filters' and/or 'override'.`);
+      }
+    }
+    return normalized;
   }
 
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Input 'filters' must map job/subjob names to arrays of file glob patterns.");
-  }
-
-  const normalized = {};
-  for (const [jobName, patterns] of Object.entries(parsed)) {
-    if (!Array.isArray(patterns)) {
-      throw new Error(`Filter for job '${jobName}' must be an array of glob patterns.`);
-    }
-    normalized[jobName] = patterns.map((p) => String(p).trim()).filter(Boolean);
-  }
-  return normalized;
+  return parseJobsYaml(trimmed);
 }
 
 function parseTargetBranches(raw) {
@@ -230,14 +302,22 @@ function branchMatches(branchName, patterns) {
   return pathMatches(branchName, patterns);
 }
 
-function evaluateFilters(filters, changedFiles) {
+function evaluateJobs(jobConfigs, changedFiles) {
   const jobs = {};
   const matchedJobs = [];
 
-  for (const [jobKey, patterns] of Object.entries(filters)) {
-    const isMatch = changedFiles.some((file) => pathMatches(file, patterns));
-    jobs[jobKey] = isMatch;
-    if (isMatch) {
+  for (const [jobKey, config] of Object.entries(jobConfigs)) {
+    let shouldRunJob;
+    if (typeof config.override === "boolean") {
+      shouldRunJob = config.override;
+    } else if (Array.isArray(changedFiles)) {
+      shouldRunJob = changedFiles.some((file) => pathMatches(file, config.filters));
+    } else {
+      shouldRunJob = true;
+    }
+
+    jobs[jobKey] = shouldRunJob;
+    if (shouldRunJob) {
       matchedJobs.push(jobKey);
     }
   }
@@ -439,6 +519,7 @@ function buildSummaryMarkdown({
   eventName,
   branch,
   skipPrMergeToTarget,
+  jobConfigs,
   jobs,
   changedFiles,
 }) {
@@ -460,9 +541,11 @@ function buildSummaryMarkdown({
 
   const jobEntries = Object.entries(jobs);
   if (jobEntries.length > 0) {
-    lines.push("", "### Job / Subjob Control", "", "| Target | Run |", "|---|---|");
+    lines.push("", "### Job / Subjob Control", "", "| Target | Run | Mode |", "|---|---|---|");
     for (const [jobKey, enabled] of jobEntries) {
-      lines.push(`| \`${jobKey}\` | ${enabled ? "✅ true" : "⏭️ false"} |`);
+      const ov = jobConfigs[jobKey]?.override;
+      const mode = typeof ov === "boolean" ? `override (\`${ov}\`)` : "path filter";
+      lines.push(`| \`${jobKey}\` | ${enabled ? "✅ true" : "⏭️ false"} | ${mode} |`);
     }
   }
 
@@ -484,7 +567,7 @@ function buildSummaryMarkdown({
 }
 
 async function run() {
-  const filters = parseFilters(getInput("filters"));
+  const jobConfigs = parseJobsConfig(getInput("jobs"));
   const skipPrMergeToTarget = getBooleanInput("skip-pr-merge-to-target", { defaultValue: true });
   const targetBranches = parseTargetBranches(
     getInput("target-branches", { defaultValue: "main" })
@@ -522,24 +605,39 @@ async function run() {
     });
 
     if (mergeCheck.isPrMerge) {
-      const skippedJobs = Object.fromEntries(
-        Object.keys(filters).map((key) => [key, false])
-      );
+      const jobs = {};
+      const matchedJobs = [];
+      for (const [key, cfg] of Object.entries(jobConfigs)) {
+        const forced = cfg.override === true;
+        jobs[key] = forced;
+        if (forced) matchedJobs.push(key);
+      }
 
-      setOutput("should-run", "false");
-      setOutput("jobs", JSON.stringify(skippedJobs));
-      setOutput("matched-jobs", "[]");
-      setOutput("skip-reason", mergeCheck.reason);
+      const shouldRun = matchedJobs.length > 0;
+      const skipReason = shouldRun ? "" : mergeCheck.reason;
 
-      console.log(`::notice title=Preflight::⏭️ Skipping CI — ${mergeCheck.reason}`);
+      setOutput("should-run", shouldRun ? "true" : "false");
+      setOutput("jobs", JSON.stringify(jobs));
+      setOutput("matched-jobs", JSON.stringify(matchedJobs));
+      setOutput("skip-reason", skipReason);
+
+      if (shouldRun) {
+        console.log(
+          `::notice title=Preflight::✅ Post-merge PR push detected, running ${matchedJobs.length} overridden job(s): ${matchedJobs.join(", ")}`
+        );
+      } else {
+        console.log(`::notice title=Preflight::⏭️ Skipping CI — ${mergeCheck.reason}`);
+      }
+
       appendSummary(
         buildSummaryMarkdown({
-          shouldRun: false,
-          skipReason: mergeCheck.reason,
+          shouldRun,
+          skipReason,
           eventName,
           branch,
           skipPrMergeToTarget,
-          jobs: skippedJobs,
+          jobConfigs,
+          jobs,
           changedFiles: null,
         })
       );
@@ -547,15 +645,15 @@ async function run() {
     }
   }
 
-  // 2. If no filters are configured, enable CI unconditionally
-  const filterKeys = Object.keys(filters);
-  if (filterKeys.length === 0) {
+  // 2. If no jobs are configured, enable CI unconditionally
+  const jobKeys = Object.keys(jobConfigs);
+  if (jobKeys.length === 0) {
     setOutput("should-run", "true");
     setOutput("jobs", "{}");
     setOutput("matched-jobs", "[]");
     setOutput("skip-reason", "");
 
-    console.log("::notice title=Preflight::✅ No path filters configured — running CI.");
+    console.log("::notice title=Preflight::✅ No job filters configured — running CI.");
     appendSummary(
       buildSummaryMarkdown({
         shouldRun: true,
@@ -563,6 +661,7 @@ async function run() {
         eventName,
         branch,
         skipPrMergeToTarget,
+        jobConfigs: {},
         jobs: {},
         changedFiles: null,
       })
@@ -570,44 +669,26 @@ async function run() {
     return;
   }
 
-  // 3. Evaluate changed files against job/subjob filters
-  const changedFiles = await getChangedFiles({
-    eventName,
-    eventPayload,
-    repo,
-    sha,
-    token,
-    apiUrl,
-  });
+  // 3. Only fetch changed files if at least one job does NOT have an explicit boolean override
+  const needsDiff = Object.values(jobConfigs).some((cfg) => typeof cfg.override !== "boolean");
+  const changedFiles = needsDiff
+    ? await getChangedFiles({
+      eventName,
+      eventPayload,
+      repo,
+      sha,
+      token,
+      apiUrl,
+    })
+    : null;
 
-  // For events without a file diff (e.g. workflow_dispatch), run all configured jobs
-  if (changedFiles === null) {
-    const allEnabled = Object.fromEntries(filterKeys.map((key) => [key, true]));
-    setOutput("should-run", "true");
-    setOutput("jobs", JSON.stringify(allEnabled));
-    setOutput("matched-jobs", JSON.stringify(filterKeys));
-    setOutput("skip-reason", "");
-
-    console.log(
-      `::notice title=Preflight::✅ Event '${eventName || "manual"}' has no diff — running all ${filterKeys.length} job(s): ${filterKeys.join(", ")}`
-    );
-    appendSummary(
-      buildSummaryMarkdown({
-        shouldRun: true,
-        skipReason: "",
-        eventName,
-        branch,
-        skipPrMergeToTarget,
-        jobs: allEnabled,
-        changedFiles: null,
-      })
-    );
-    return;
-  }
-
-  const { jobs, matchedJobs } = evaluateFilters(filters, changedFiles);
+  const { jobs, matchedJobs } = evaluateJobs(jobConfigs, changedFiles);
   const shouldRun = matchedJobs.length > 0;
-  const skipReason = shouldRun ? "" : "No changed files matched any job filter.";
+  const skipReason = shouldRun
+    ? ""
+    : changedFiles === null
+      ? "All configured jobs were disabled via override."
+      : "No changed files matched any job filter.";
 
   setOutput("should-run", shouldRun ? "true" : "false");
   setOutput("jobs", JSON.stringify(jobs));
@@ -616,7 +697,7 @@ async function run() {
 
   if (shouldRun) {
     console.log(
-      `::notice title=Preflight::✅ Running ${matchedJobs.length}/${filterKeys.length} job(s): ${matchedJobs.join(", ")}`
+      `::notice title=Preflight::✅ Running ${matchedJobs.length}/${jobKeys.length} job(s): ${matchedJobs.join(", ")}`
     );
   } else {
     console.log(`::notice title=Preflight::⏭️ Skipping CI — ${skipReason}`);
@@ -629,6 +710,7 @@ async function run() {
       eventName,
       branch,
       skipPrMergeToTarget,
+      jobConfigs,
       jobs,
       changedFiles,
     })
@@ -645,11 +727,11 @@ if (require.main === module) {
 module.exports = {
   branchMatches,
   buildSummaryMarkdown,
-  evaluateFilters,
+  evaluateJobs,
   getChangedFiles,
   globToRegex,
   isPrMergeCommit,
-  parseFilters,
+  parseJobsConfig,
   parseTargetBranches,
   pathMatches,
   run,
