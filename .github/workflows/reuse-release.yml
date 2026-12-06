@@ -62,7 +62,7 @@ concurrency:
 
 jobs:
   release:
-    name: Release new ${{ inputs.bump }} version of ${{ inputs.version-prefix }}
+    name: release ${{ inputs.version-prefix }} ${{ inputs.bump }}
     runs-on: ubuntu-latest
     outputs:
       tag-increment: ${{ steps.compute-version.outputs.tag-increment }}
@@ -125,6 +125,7 @@ jobs:
         id: compute-version
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           FULL_PREFIX: ${{ steps.validate-inputs.outputs.full-prefix }}
           BUMP: ${{ inputs.bump }}
           SERVER_URL: ${{ github.server_url }}
