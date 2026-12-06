@@ -55,6 +55,6 @@ jobs:
         uses: $/actions/preflight
         with:
           filters: ${{ inputs.filters }}
-          skip-pr-merge-to-main: ${{ inputs.skip-pr-merge-to-main }}
+          skip-pr-merge-to-target: ${{ inputs.skip-pr-merge-to-target }}
           target-branches: ${{ inputs.target-branches }}
           token: ${{ github.token }}
