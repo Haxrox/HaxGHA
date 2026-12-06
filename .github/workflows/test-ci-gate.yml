@@ -76,7 +76,7 @@ jobs:
 
   mock-skip:
     name: Mock Skipped Job
-    if: ${{ false }}
+    if: ${{ !always() }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
