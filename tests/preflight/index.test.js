@@ -150,7 +150,7 @@ test("run() controls subjobs per changed file and skips when only docs change", 
     await withEnv(
       {
         INPUT_FILTERS: filters,
-        "INPUT_SKIP-PR-MERGE-TO-MAIN": "true",
+        "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "pull_request",
         GITHUB_EVENT_PATH: eventFile,
@@ -179,7 +179,7 @@ test("run() controls subjobs per changed file and skips when only docs change", 
     await withEnv(
       {
         INPUT_FILTERS: filters,
-        "INPUT_SKIP-PR-MERGE-TO-MAIN": "true",
+        "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "pull_request",
         GITHUB_EVENT_PATH: eventFile,
@@ -213,7 +213,7 @@ test("run() controls subjobs per changed file and skips when only docs change", 
   }
 });
 
-test("run() respects skip-pr-merge-to-main=true vs skip-pr-merge-to-main=false on PR merge to main", async () => {
+test("run() respects skip-pr-merge-to-target=true vs skip-pr-merge-to-target=false on PR merge to target branch", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "preflight-merge-"));
   const repoDir = path.join(tmpDir, "repo");
   fs.mkdirSync(repoDir);
@@ -279,7 +279,7 @@ test("run() respects skip-pr-merge-to-main=true vs skip-pr-merge-to-main=false o
   process.chdir(repoDir);
 
   try {
-    // 1. skip-pr-merge-to-main = true -> skips post-merge CI on main
+    // 1. skip-pr-merge-to-target = true -> skips post-merge CI on target branch
     const outSkip = path.join(tmpDir, "out-skip.txt");
     const sumSkip = path.join(tmpDir, "sum-skip.md");
     fs.writeFileSync(outSkip, "");
@@ -288,7 +288,7 @@ test("run() respects skip-pr-merge-to-main=true vs skip-pr-merge-to-main=false o
     await withEnv(
       {
         INPUT_FILTERS: filters,
-        "INPUT_SKIP-PR-MERGE-TO-MAIN": "true",
+        "INPUT_SKIP-PR-MERGE-TO-TARGET": "true",
         "INPUT_TARGET-BRANCHES": "main",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "push",
@@ -307,7 +307,7 @@ test("run() respects skip-pr-merge-to-main=true vs skip-pr-merge-to-main=false o
     assert.equal(skippedOutputs["should-run"], "false");
     assert.match(skippedOutputs["skip-reason"], /PR #42 merged into 'main'/);
 
-    // 2. skip-pr-merge-to-main = false -> runs matching subjobs even on PR merge to main
+    // 2. skip-pr-merge-to-target = false -> runs matching subjobs even on PR merge to target branch
     const outRun = path.join(tmpDir, "out-run.txt");
     const sumRun = path.join(tmpDir, "sum-run.md");
     fs.writeFileSync(outRun, "");
@@ -316,7 +316,7 @@ test("run() respects skip-pr-merge-to-main=true vs skip-pr-merge-to-main=false o
     await withEnv(
       {
         INPUT_FILTERS: filters,
-        "INPUT_SKIP-PR-MERGE-TO-MAIN": "false",
+        "INPUT_SKIP-PR-MERGE-TO-TARGET": "false",
         "INPUT_TARGET-BRANCHES": "main",
         INPUT_TOKEN: "test-token",
         GITHUB_EVENT_NAME: "push",

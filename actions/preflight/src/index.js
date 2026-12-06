@@ -70,45 +70,20 @@ function stripUnquotedComment(line) {
 }
 
 function parseSimpleYamlDict(raw) {
-  const nonEmptyLines = raw
-    .split(/\r?\n/)
-    .map((rawLine) => stripUnquotedComment(rawLine))
-    .filter((line) => line.trim().length > 0);
-
-  const minIndent =
-    nonEmptyLines.length > 0
-      ? Math.min(...nonEmptyLines.map((line) => line.match(/^\s*/)[0].length))
-      : 0;
-
+  const lines = raw.split(/\r?\n/);
   const result = {};
   let currentKey = null;
 
-  for (const rawLine of nonEmptyLines) {
-    const line = rawLine.slice(minIndent);
-    const trimmed = line.trim();
+  for (const rawLine of lines) {
+    const cleaned = stripUnquotedComment(rawLine);
+    const trimmed = cleaned.trim();
+    if (!trimmed) continue;
 
-    if (!/^\s/.test(line)) {
-      const colonIdx = trimmed.indexOf(":");
-      if (colonIdx === -1) {
-        throw new Error(`Invalid YAML syntax in filters near: ${rawLine}`);
+    // List item under current key: `- "src/**"`
+    if (trimmed.startsWith("- ")) {
+      if (currentKey === null) {
+        throw new Error(`List item found before any key in filters near: ${rawLine}`);
       }
-      currentKey = unquote(trimmed.slice(0, colonIdx));
-      const rest = trimmed.slice(colonIdx + 1).trim();
-
-      if (!rest) {
-        result[currentKey] = [];
-      } else if (rest.startsWith("[") && rest.endsWith("]")) {
-        const inner = rest.slice(1, -1).trim();
-        result[currentKey] = inner
-          ? inner.split(",").map((item) => unquote(item)).filter(Boolean)
-          : [];
-      } else {
-        result[currentKey] = [unquote(rest)];
-      }
-      continue;
-    }
-
-    if (trimmed.startsWith("- ") && currentKey !== null) {
       const item = unquote(trimmed.slice(2));
       if (item) {
         result[currentKey].push(item);
@@ -116,7 +91,28 @@ function parseSimpleYamlDict(raw) {
       continue;
     }
 
-    throw new Error(`Unsupported YAML syntax in filters near: ${rawLine}`);
+    // Dictionary key: `job-name:` or `job-name: ["a/**", "b/**"]`
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) {
+      throw new Error(`Unsupported YAML syntax in filters near: ${rawLine}`);
+    }
+
+    currentKey = unquote(trimmed.slice(0, colonIdx));
+    if (!currentKey) {
+      throw new Error(`Empty key in filters near: ${rawLine}`);
+    }
+
+    const rest = trimmed.slice(colonIdx + 1).trim();
+    if (!rest) {
+      result[currentKey] = [];
+    } else if (rest.startsWith("[") && rest.endsWith("]")) {
+      const inner = rest.slice(1, -1).trim();
+      result[currentKey] = inner
+        ? inner.split(",").map((item) => unquote(item)).filter(Boolean)
+        : [];
+    } else {
+      result[currentKey] = [unquote(rest)];
+    }
   }
 
   return result;
@@ -442,7 +438,7 @@ function buildSummaryMarkdown({
   skipReason,
   eventName,
   branch,
-  skipPrMergeToMain,
+  skipPrMergeToTarget,
   jobs,
   changedFiles,
 }) {
@@ -455,7 +451,7 @@ function buildSummaryMarkdown({
     `| **Decision** | ${statusLine} |`,
     `| **Event** | \`${eventName || "unknown"}\` |`,
     `| **Branch** | \`${branch || "unknown"}\` |`,
-    `| **Skip PR Merge to Main** | \`${skipPrMergeToMain}\` |`,
+    `| **Skip PR Merge to Target** | \`${skipPrMergeToTarget}\` |`,
   ];
 
   if (!shouldRun && skipReason) {
@@ -489,7 +485,7 @@ function buildSummaryMarkdown({
 
 async function run() {
   const filters = parseFilters(getInput("filters"));
-  const skipPrMergeToMain = getBooleanInput("skip-pr-merge-to-main", { defaultValue: true });
+  const skipPrMergeToTarget = getBooleanInput("skip-pr-merge-to-target", { defaultValue: true });
   const targetBranches = parseTargetBranches(
     getInput("target-branches", { defaultValue: "main" })
   );
@@ -513,7 +509,7 @@ async function run() {
   const branch = rawRef || "main";
 
   // 1. Check whether post-merge PR push to target branch should be skipped
-  if (skipPrMergeToMain) {
+  if (skipPrMergeToTarget) {
     const mergeCheck = await isPrMergeCommit({
       eventName,
       branch,
@@ -542,7 +538,7 @@ async function run() {
           skipReason: mergeCheck.reason,
           eventName,
           branch,
-          skipPrMergeToMain,
+          skipPrMergeToTarget,
           jobs: skippedJobs,
           changedFiles: null,
         })
@@ -566,7 +562,7 @@ async function run() {
         skipReason: "",
         eventName,
         branch,
-        skipPrMergeToMain,
+        skipPrMergeToTarget,
         jobs: {},
         changedFiles: null,
       })
@@ -601,7 +597,7 @@ async function run() {
         skipReason: "",
         eventName,
         branch,
-        skipPrMergeToMain,
+        skipPrMergeToTarget,
         jobs: allEnabled,
         changedFiles: null,
       })
@@ -632,7 +628,7 @@ async function run() {
       skipReason,
       eventName,
       branch,
-      skipPrMergeToMain,
+      skipPrMergeToTarget,
       jobs,
       changedFiles,
     })

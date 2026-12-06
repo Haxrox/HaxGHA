@@ -8,7 +8,7 @@ on:
         type: string
         required: false
         default: ""
-      skip-pr-merge-to-main:
+      skip-pr-merge-to-target:
         description: "Whether to skip CI when a PR is merged into a target branch (e.g. main)"
         type: boolean
         required: false
