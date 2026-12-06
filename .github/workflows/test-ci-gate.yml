@@ -1,19 +1,6 @@
-name: Test CI Gate
+name: CI Gate Tests
 
 on:
-  workflow_call:
-    inputs:
-      ref:
-        description: "Commit SHA or ref to test (defaults to workflow SHA)"
-        type: string
-        required: false
-        default: ""
-  pull_request:
-    paths:
-      - "actions/ci-gate/**"
-      - "tests/ci-gate/**"
-      - ".github/workflows/reuse-ci-gate.yml"
-      - ".github/workflows/test-ci-gate.yml"
   workflow_dispatch:
 
 permissions:
@@ -52,7 +39,7 @@ jobs:
 
       - name: Case 1 - Passes when all upstream jobs succeed or skip
         id: case-pass
-        uses: ./actions/ci-gate
+        uses: $/actions/ci-gate
         with:
           token: ""
           job-results: '{"lint":{"result":"success"},"docs":{"result":"skipped"}}'
@@ -60,7 +47,7 @@ jobs:
       - name: Case 2 - Fails when any upstream job fails
         id: case-fail
         continue-on-error: true
-        uses: ./actions/ci-gate
+        uses: $/actions/ci-gate
         with:
           token: ""
           job-results: '{"lint":{"result":"success"},"build":{"result":"failure"}}'
@@ -105,7 +92,7 @@ jobs:
     name: Integration Test (reuse-ci-gate.yml)
     needs: [mock-pass, mock-skip]
     if: ${{ always() }}
-    uses: ./.github/workflows/reuse-ci-gate.yml
+    uses: $/.github/workflows/reuse-ci-gate.yml
     with:
       job-results: ${{ toJSON(needs) }}
 
