@@ -61,7 +61,7 @@ jobs:
 
   node-lint:
     name: Node Lint (${{ matrix.action }})
-    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-check-' + matrix.action] == true }}
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)[format('CI.node-check-{0}', matrix.action)] == true }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -90,7 +90,7 @@ jobs:
 
   node-test:
     name: Node Test (${{ matrix.action }})
-    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-test-' + matrix.action] == true }}
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)[format('CI.node-check-{0}', matrix.action)] == true }}
     needs: [node-lint]
     strategy:
       matrix:

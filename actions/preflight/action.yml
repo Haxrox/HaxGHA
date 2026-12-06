@@ -30,5 +30,5 @@ outputs:
     description: "Human-readable reason why CI was skipped (empty when should-run is 'true')"
 
 runs:
-  using: "node20"
+  using: "node24"
   main: "src/index.js"
