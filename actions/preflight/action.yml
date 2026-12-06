@@ -1,0 +1,34 @@
+name: "HaxGHA Preflight"
+description: "Skips redundant post-merge CI on target branches and outputs per-job/subjob booleans based on changed file filters."
+
+inputs:
+  filters:
+    description: "YAML dictionary or JSON object mapping job/subjob keys (e.g. 'CI.actionlint') to path glob arrays"
+    required: false
+    default: ""
+  skip-pr-merge-to-main:
+    description: "Whether to skip CI when a PR is merged into a target branch (e.g. main)"
+    required: false
+    default: "true"
+  target-branches:
+    description: "Newline-, comma-, or JSON-separated list of target branches for post-merge PR skipping"
+    required: false
+    default: "main"
+  token:
+    description: "GitHub token used to query changed files and PR merge metadata via the GitHub API"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  should-run:
+    description: "'true' if at least one configured job/subjob should run, 'false' otherwise"
+  jobs:
+    description: "JSON object mapping each configured job/subjob key to a boolean (e.g. {\"CI.actionlint\":true})"
+  matched-jobs:
+    description: "JSON array of job/subjob keys whose filters matched changed files"
+  skip-reason:
+    description: "Human-readable reason why CI was skipped (empty when should-run is 'true')"
+
+runs:
+  using: "node24"
+  main: "src/index.js"

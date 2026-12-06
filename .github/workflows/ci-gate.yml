@@ -18,8 +18,32 @@ permissions:
   actions: read
 
 jobs:
+  preflight:
+    uses: $/.github/workflows/reuse-preflight.yml
+    with:
+      target-branches: "main"
+      filters: |
+        CI.actionlint:
+          - ".github/**"
+          - "actions/**"
+        CI.zizmor:
+          - ".github/**"
+          - "actions/**"
+        CI.node-check-ci-gate:
+          - "actions/ci-gate/**"
+          - "tests/ci-gate/**"
+          - "package*.json"
+          - "eslint.config.*"
+        CI.node-check-preflight:
+          - "actions/preflight/**"
+          - "tests/preflight/**"
+          - "package*.json"
+          - "eslint.config.*"
+
   ci:
     name: CI
+    needs: [preflight]
+    if: ${{ needs.preflight.outputs.should-run == 'true' }}
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
@@ -28,7 +52,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [ci]
+    needs: [preflight, ci]
     if: ${{ always() }}
     uses: $/.github/workflows/reuse-ci-gate.yml
     with:

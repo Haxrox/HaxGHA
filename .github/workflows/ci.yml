@@ -2,13 +2,24 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      jobs:
+        description: "Optional JSON map of subjob booleans from preflight (e.g. {\"CI.actionlint\":true})"
+        type: string
+        required: false
+        default: "{}"
+  workflow_dispatch:
 
 env:
   NODE_VERSION: 24
 
+permissions:
+  contents: read
+
 jobs:
   actionlint:
     name: GHA Lint
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.actionlint'] == true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -33,6 +44,7 @@ jobs:
 
   zizmor:
     name: Zizmor Security
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.zizmor'] == true }}
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -49,33 +61,49 @@ jobs:
 
   node-lint:
     name: Node Lint (${{ matrix.action }})
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-check-ci-gate'] == true || fromJSON(inputs.jobs)['CI.node-check-preflight'] == true || fromJSON(inputs.jobs)['CI.node-check-preflight-gate'] == true }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         action: &node-actions
           - "ci-gate"
+          - "preflight"
+          - "preflight-gate"
     permissions:
       contents: read
     steps:
+      - name: Check preflight gate
+        id: gate
+        uses: $/actions/preflight-gate
+        with:
+          jobs: ${{ inputs.jobs }}
+          job-key: CI.node-check-${{ matrix.action }}
+          fallback-key: CI.node-check
+
       - name: Checkout repository
+        if: ${{ steps.gate.outputs.run == 'true' }}
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup Node.js
+        if: ${{ steps.gate.outputs.run == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
 
       - name: Install dependencies
+        if: ${{ steps.gate.outputs.run == 'true' }}
         run: npm ci
 
       - name: Run linter
+        if: ${{ steps.gate.outputs.run == 'true' }}
         run: npm run lint:${{ matrix.action }}
 
   node-test:
     name: Node Test (${{ matrix.action }})
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-check-ci-gate'] == true || fromJSON(inputs.jobs)['CI.node-check-preflight'] == true || fromJSON(inputs.jobs)['CI.node-check-preflight-gate'] == true }}
     needs: [node-lint]
     strategy:
       matrix:
@@ -84,19 +112,31 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Check preflight gate
+        id: gate
+        uses: $/actions/preflight-gate
+        with:
+          jobs: ${{ inputs.jobs }}
+          job-key: CI.node-check-${{ matrix.action }}
+          fallback-key: CI.node-check
+
       - name: Checkout repository
+        if: ${{ steps.gate.outputs.run == 'true' }}
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup Node.js
+        if: ${{ steps.gate.outputs.run == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
 
       - name: Install dependencies
+        if: ${{ steps.gate.outputs.run == 'true' }}
         run: npm ci
 
       - name: Run tests
+        if: ${{ steps.gate.outputs.run == 'true' }}
         run: npm run test:${{ matrix.action }}

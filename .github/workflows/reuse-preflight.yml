@@ -1,0 +1,62 @@
+name: Reusable Preflight
+
+on:
+  workflow_call:
+    inputs:
+      filters:
+        description: "YAML dictionary or JSON object mapping job/subjob keys to path glob arrays"
+        type: string
+        required: false
+        default: ""
+      skip-pr-merge-to-target:
+        description: "Whether to skip CI when a PR is merged into a target branch (e.g. main)"
+        type: boolean
+        required: false
+        default: true
+      target-branches:
+        description: "Newline-, comma-, or JSON-separated list of target branches for post-merge PR skipping"
+        type: string
+        required: false
+        default: "main"
+    outputs:
+      should-run:
+        description: "'true' if at least one configured job/subjob should run, 'false' otherwise"
+        value: ${{ jobs.preflight.outputs.should-run }}
+      jobs:
+        description: "JSON object mapping each configured job/subjob key to a boolean"
+        value: ${{ jobs.preflight.outputs.jobs }}
+      matched-jobs:
+        description: "JSON array of job/subjob keys whose filters matched changed files"
+        value: ${{ jobs.preflight.outputs.matched-jobs }}
+      skip-reason:
+        description: "Human-readable reason why CI was skipped"
+        value: ${{ jobs.preflight.outputs.skip-reason }}
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should-run: ${{ steps.check.outputs.should-run }}
+      jobs: ${{ steps.check.outputs.jobs }}
+      matched-jobs: ${{ steps.check.outputs.matched-jobs }}
+      skip-reason: ${{ steps.check.outputs.skip-reason }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Evaluate preflight checks
+        id: check
+        uses: $/actions/preflight
+        with:
+          filters: ${{ inputs.filters }}
+          skip-pr-merge-to-target: ${{ inputs.skip-pr-merge-to-target }}
+          target-branches: ${{ inputs.target-branches }}
+          token: ${{ github.token }}
