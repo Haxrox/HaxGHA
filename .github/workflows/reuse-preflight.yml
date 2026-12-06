@@ -53,7 +53,7 @@ jobs:
 
       - name: Evaluate preflight checks
         id: check
-        uses: ./actions/preflight
+        uses: $/actions/preflight
         with:
           jobs: ${{ inputs.jobs }}
           skip-pr-merge-to-target: ${{ inputs.skip-pr-merge-to-target }}
