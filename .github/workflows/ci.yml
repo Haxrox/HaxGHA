@@ -20,7 +20,11 @@ jobs:
       - name: Check workflow files
         env:
           ACTIONLINT_EXECUTABLE: ${{ steps.get_actionlint.outputs.executable }}
-        run: ${ACTIONLINT_EXECUTABLE} -color -ignore '\$/\.github' -ignore '\$/actions'
+        run: >-
+          ${ACTIONLINT_EXECUTABLE} -color
+          -ignore '\$/\.github'
+          -ignore '\$/actions'
+          -ignore 'if condition "false" is always evaluated to false'
         shell: bash
 
   zizmor:

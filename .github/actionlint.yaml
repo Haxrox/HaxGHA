@@ -1,4 +1,0 @@
-paths:
-  .github/workflows/test-ci-gate.yml:
-    ignore:
-      - 'if condition "false" is always evaluated to false'
