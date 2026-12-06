@@ -1,7 +1,7 @@
 name: CI Gate Tests
 
 on:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   actions: read
@@ -16,8 +16,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Verify JS syntax and run Node unit tests
         shell: bash
@@ -34,8 +32,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
 
       - name: Case 1 - Passes when all upstream jobs succeed or skip
         id: case-pass
