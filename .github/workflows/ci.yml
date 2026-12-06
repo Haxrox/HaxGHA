@@ -2,13 +2,24 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      jobs:
+        description: "Optional JSON map of subjob booleans from preflight (e.g. {\"CI.actionlint\":true})"
+        type: string
+        required: false
+        default: "{}"
+  workflow_dispatch:
 
 env:
   NODE_VERSION: 24
 
+permissions:
+  contents: read
+
 jobs:
   actionlint:
     name: GHA Lint
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.actionlint'] == true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -33,6 +44,7 @@ jobs:
 
   zizmor:
     name: Zizmor Security
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.zizmor'] == true }}
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -49,11 +61,13 @@ jobs:
 
   node-lint:
     name: Node Lint (${{ matrix.action }})
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-check-' + matrix.action] == true }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         action: &node-actions
           - "ci-gate"
+          - "preflight"
     permissions:
       contents: read
     steps:
@@ -76,6 +90,7 @@ jobs:
 
   node-test:
     name: Node Test (${{ matrix.action }})
+    if: ${{ inputs.jobs == '{}' || fromJSON(inputs.jobs)['CI.node-test-' + matrix.action] == true }}
     needs: [node-lint]
     strategy:
       matrix:
