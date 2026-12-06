@@ -16,10 +16,14 @@ concurrency:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 jobs:
   preflight:
     uses: $/.github/workflows/reuse-preflight.yml
+    permissions:
+      contents: read
+      pull-requests: read
     with:
       target-branches: "main"
       jobs: |
