@@ -34,7 +34,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   preflight:
@@ -42,7 +41,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       should-run: ${{ steps.check.outputs.should-run }}
       jobs: ${{ steps.check.outputs.jobs }}
@@ -54,7 +52,7 @@ jobs:
 
       - name: Evaluate preflight checks
         id: check
-        uses: ./actions/preflight
+        uses: $/actions/preflight
         with:
           filters: ${{ inputs.filters }}
           skip-pr-merge-to-main: ${{ inputs.skip-pr-merge-to-main }}
