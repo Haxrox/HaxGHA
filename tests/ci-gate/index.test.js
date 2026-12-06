@@ -1,310 +1,289 @@
 "use strict";
 
-const crypto = require("node:crypto");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
 
-class GateFailedError extends Error {
-  constructor(message, exitCode = 1) {
-    super(message);
-    this.name = "GateFailedError";
-    this.exitCode = exitCode;
-    this.alreadyLogged = true;
-  }
-}
-
-function getInput(name, { required = false, defaultValue = "" } = {}) {
-  const envKey = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
-  const raw = process.env[envKey];
-  const value = raw !== undefined && raw.trim() !== "" ? raw.trim() : defaultValue;
-
-  if (required && !value) {
-    throw new Error(`Input required and not supplied: ${name}`);
-  }
-  return value;
-}
-
-function setOutput(name, value) {
-  const outputPath = process.env.GITHUB_OUTPUT;
-  if (!outputPath) return;
-
-  const delimiter = `ghadelimiter_${crypto.randomUUID()}`;
-  const formatted = `${name}<<${delimiter}\n${String(value)}\n${delimiter}\n`;
-  fs.appendFileSync(outputPath, formatted, "utf8");
-}
-
-function appendSummary(markdown) {
-  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-  if (!summaryPath) return;
-  fs.appendFileSync(summaryPath, `${markdown}\n`, "utf8");
-}
-
-function formatDateInZone(date, timeZone, fallbackTzLabel) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    timeZoneName: "short",
-  }).formatToParts(date);
-
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const hour = map.hour === "24" ? "00" : map.hour;
-  const tz = map.timeZoneName || fallbackTzLabel;
-  return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second} ${tz}`;
-}
-
-function formatDuration(startMs, endMs) {
-  const elapsed = Math.max(0, Math.floor((endMs - startMs) / 1000));
-  const mins = Math.floor(elapsed / 60);
-  const secs = elapsed % 60;
-  return mins > 0 ? `${mins}m ${secs}s (${elapsed}s)` : `${elapsed}s`;
-}
-
-function parseJobResults(raw) {
-  const trimmed = (raw || "").trim();
-  if (!trimmed) {
-    return {};
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch (err) {
-    throw new Error(`Input 'job-results' must be valid JSON: ${err.message}`);
-  }
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Input 'job-results' must be a JSON object mapping job names to results.");
-  }
-
-  return parsed;
-}
-
-function getNextLink(linkHeader) {
-  if (!linkHeader) return null;
-  for (const part of linkHeader.split(",")) {
-    const match = part.match(/<([^>]+)>;\s*rel="next"/);
-    if (match) return match[1];
-  }
-  return null;
-}
-
-async function fetchRunJobs({ repo, runId, token, apiUrl }) {
-  if (!token || !repo || !runId) {
-    return null;
-  }
-
-  const baseUrl = apiUrl.replace(/\/$/, "");
-  let nextUrl = `${baseUrl}/repos/${repo}/actions/runs/${runId}/jobs?per_page=100`;
-  const completedJobs = [];
-
-  try {
-    while (nextUrl) {
-      const resp = await fetch(nextUrl, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "HaxGHA-CIGate",
-        },
-        signal: AbortSignal.timeout(15000),
-      });
-
-      if (!resp.ok) {
-        console.log(
-          `::notice title=CI Gate::Workflow run jobs API returned HTTP ${resp.status}; falling back to top-level job-results (grant actions: read to auto-expand sub-workflow jobs).`
-        );
-        return null;
-      }
-
-      const payload = await resp.json();
-      const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
-      for (const job of jobs) {
-        if (job?.status === "completed") {
-          completedJobs.push({
-            name: String(job.name || "unknown"),
-            result: String(job.conclusion || "unknown"),
-          });
-        }
-      }
-
-      nextUrl = getNextLink(resp.headers.get("link"));
-    }
-  } catch (err) {
-    console.log(
-      `::notice title=CI Gate::Could not query workflow run jobs API (${err.message}); falling back to top-level job-results.`
-    );
-    return null;
-  }
-
-  return completedJobs.length > 0 ? completedJobs : null;
-}
-
-function resolveEvaluatedJobs(jobResults, apiJobs) {
-  if (Array.isArray(apiJobs) && apiJobs.length > 0) {
-    const seenNames = apiJobs.map((j) => j.name);
-    const merged = [...apiJobs];
-
-    // Include top-level jobs from needs that were skipped before spawning runner jobs
-    for (const [key, entry] of Object.entries(jobResults)) {
-      const result = String(entry?.result || "unknown");
-      if (result === "skipped") {
-        const alreadyCovered = seenNames.some(
-          (name) => name === key || name.startsWith(`${key} / `)
-        );
-        if (!alreadyCovered) {
-          merged.push({ name: key, result: "skipped" });
-        }
-      }
-    }
-
-    return merged;
-  }
-
-  return Object.entries(jobResults).map(([key, entry]) => ({
-    name: key,
-    result: String(entry?.result || "unknown"),
-  }));
-}
-
-function evaluateJobs(jobs) {
-  let failedCount = 0;
-  const rows = [];
-
-  for (const job of jobs) {
-    let badge;
-    if (job.result === "success") {
-      console.log(`::notice title=CI Gate::✅ ${job.name}: ${job.result}`);
-      badge = `✅ ${job.result}`;
-    } else if (job.result === "skipped") {
-      console.log(`::warning title=CI Gate::⏭️ ${job.name}: skipped`);
-      badge = "⏭️ skipped";
-    } else {
-      console.log(`::error title=CI Gate::❌ ${job.name}: ${job.result}`);
-      badge = `❌ ${job.result}`;
-      failedCount += 1;
-    }
-
-    rows.push({ name: job.name, result: job.result, badge });
-  }
-
-  return { failedCount, rows };
-}
-
-function buildSummaryMarkdown({
-  passed,
-  exitCode,
-  startTimePct,
-  startTimeUtc,
-  duration,
-  errorMessage,
-  rows,
-}) {
-  const statusLine = passed
-    ? "✅ Passed (exit code 0)"
-    : `❌ Failed (exit code ${exitCode})`;
-
-  const lines = [
-    "## CI Gate Report",
-    "",
-    "| Metric | Value |",
-    "|---|---|",
-    `| **Gate Status** | ${statusLine} |`,
-    `| **Start Time (Vancouver)** | \`${startTimePct}\` |`,
-    `| **Start Time (UTC)** | \`${startTimeUtc}\` |`,
-    `| **Duration** | \`${duration}\` |`,
-  ];
-
-  if (!passed) {
-    lines.push(`| **Error Code** | \`${exitCode}\` |`);
-    lines.push(`| **Error Message** | ${errorMessage} |`);
-  }
-
-  lines.push("", "### Job Results", "", "| Check | Status |", "|---|---|");
-
-  for (const row of rows) {
-    lines.push(`| \`${row.name}\` | ${row.badge} |`);
-  }
-
-  return lines.join("\n");
-}
-
-async function run() {
-  const startDate = new Date();
-  const startMs = startDate.getTime();
-  const startTimeUtc = formatDateInZone(startDate, "UTC", "UTC");
-  const startTimePct = formatDateInZone(startDate, "America/Vancouver", "PT");
-
-  const jobResults = parseJobResults(getInput("job-results", { defaultValue: "{}" }));
-  const token = getInput("token");
-  const repo = process.env.GITHUB_REPOSITORY || "";
-  const runId = process.env.GITHUB_RUN_ID || "";
-  const apiUrl = process.env.GITHUB_API_URL || "https://api.github.com";
-
-  const apiJobs = await fetchRunJobs({ repo, runId, token, apiUrl });
-  const evaluatedJobs = resolveEvaluatedJobs(jobResults, apiJobs);
-
-  if (evaluatedJobs.length === 0) {
-    throw new Error(
-      "No completed jobs found via the GitHub Actions API and 'job-results' is empty. Ensure 'actions: read' permission is granted or pass 'job-results: ${{ toJSON(needs) }}'."
-    );
-  }
-
-  const { failedCount, rows } = evaluateJobs(evaluatedJobs);
-
-  const endMs = Date.now();
-  const duration = formatDuration(startMs, endMs);
-  const passed = failedCount === 0;
-  const exitCode = passed ? 0 : 1;
-  const errorMessage = passed
-    ? "None"
-    : `One or more upstream CI jobs did not succeed (failed/unsuccessful jobs: ${failedCount}).`;
-
-  setOutput("status", passed ? "passed" : "failed");
-  setOutput("failed-count", String(failedCount));
-  setOutput("duration", duration);
-  setOutput("jobs", JSON.stringify(evaluatedJobs));
-
-  const summary = buildSummaryMarkdown({
-    passed,
-    exitCode,
-    startTimePct,
-    startTimeUtc,
-    duration,
-    errorMessage,
-    rows,
-  });
-  appendSummary(summary);
-
-  if (!passed) {
-    console.error(`::error::${errorMessage} (status code: ${exitCode})`);
-    console.error("CI Gate failed because one or more upstream jobs did not succeed.");
-    throw new GateFailedError(errorMessage, exitCode);
-  }
-}
-
-if (require.main === module) {
-  run().catch((err) => {
-    if (!err.alreadyLogged) {
-      console.error(`::error title=CI Gate::${err.message}`);
-    }
-    process.exit(err.exitCode || 1);
-  });
-}
-
-module.exports = {
-  GateFailedError,
-  buildSummaryMarkdown,
-  evaluateJobs,
-  fetchRunJobs,
+const {
   formatDateInZone,
   formatDuration,
-  getNextLink,
   parseJobResults,
   resolveEvaluatedJobs,
   run,
-};
+} = require("../../actions/ci-gate/src/index.js");
+
+function parseGhaOutputs(outputFile) {
+  const content = fs.readFileSync(outputFile, "utf8");
+  const outputs = {};
+  const regex = /^([^<\n]+)<<([^\n]+)\n([\s\S]*?)\n\2$/gm;
+  let match;
+  while ((match = regex.exec(content)) !== null) {
+    outputs[match[1]] = match[3];
+  }
+  return outputs;
+}
+
+async function withEnv(vars, fn) {
+  const previous = {};
+  for (const [key, val] of Object.entries(vars)) {
+    previous[key] = process.env[key];
+    if (val === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = val;
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, val] of Object.entries(previous)) {
+      if (val === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = val;
+      }
+    }
+  }
+}
+
+test("parseJobResults validates JSON object structure", () => {
+  assert.deepEqual(parseJobResults('{"lint":{"result":"success"}}'), {
+    lint: { result: "success" },
+  });
+  assert.deepEqual(parseJobResults(""), {});
+  assert.deepEqual(parseJobResults("   "), {});
+
+  assert.throws(() => parseJobResults("not-json"), /must be valid JSON/);
+  assert.throws(() => parseJobResults("[]"), /must be a JSON object/);
+});
+
+test("formatDateInZone and formatDuration format timestamps and elapsed time", () => {
+  const sample = new Date("2026-12-06T18:30:00Z");
+  assert.equal(formatDateInZone(sample, "UTC", "UTC"), "2026-12-06 18:30:00 UTC");
+  assert.match(
+    formatDateInZone(sample, "America/Vancouver", "PT"),
+    /^2026-12-06 (10|11):30:00 (PST|PDT|GMT-[78])$/
+  );
+
+  assert.equal(formatDuration(1000, 1000), "0s");
+  assert.equal(formatDuration(1000, 46000), "45s");
+  assert.equal(formatDuration(1000, 126000), "2m 5s (125s)");
+});
+
+test("resolveEvaluatedJobs merges sub-workflow API jobs with top-level skipped jobs", () => {
+  const topLevel = {
+    preflight: { result: "success" },
+    CI: { result: "success" },
+    deploy: { result: "skipped" },
+  };
+
+  const apiJobs = [
+    { name: "preflight / Preflight", result: "success" },
+    { name: "CI / actionlint", result: "skipped" },
+    { name: "CI / zizmor", result: "success" },
+  ];
+
+  assert.deepEqual(resolveEvaluatedJobs(topLevel, apiJobs), [
+    { name: "preflight / Preflight", result: "success" },
+    { name: "CI / actionlint", result: "skipped" },
+    { name: "CI / zizmor", result: "success" },
+    { name: "deploy", result: "skipped" },
+  ]);
+});
+
+test("run() passes on success + skipped jobs and writes summary report", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-gate-pass-"));
+  const outputFile = path.join(tmpDir, "output.txt");
+  const summaryFile = path.join(tmpDir, "summary.md");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+
+  await withEnv(
+    {
+      "INPUT_JOB-RESULTS": JSON.stringify({
+        lint: { result: "success" },
+        docs: { result: "skipped" },
+      }),
+      INPUT_TOKEN: "",
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    },
+    () => run()
+  );
+
+  const outputs = parseGhaOutputs(outputFile);
+  assert.equal(outputs.status, "passed");
+  assert.equal(outputs["failed-count"], "0");
+
+  const summary = fs.readFileSync(summaryFile, "utf8");
+  assert.match(summary, /## CI Gate Report/);
+  assert.match(summary, /✅ Passed \(exit code 0\)/);
+  assert.match(summary, /\*\*Start Time \(Vancouver\)\*\*/);
+  assert.match(summary, /\| `lint` \| ✅ success \|/);
+  assert.match(summary, /\| `docs` \| ⏭️ skipped \|/);
+});
+
+test("run() fails with exit code 1 when an upstream job fails", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-gate-fail-"));
+  const outputFile = path.join(tmpDir, "output.txt");
+  const summaryFile = path.join(tmpDir, "summary.md");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+
+  await assert.rejects(
+    () =>
+      withEnv(
+        {
+          "INPUT_JOB-RESULTS": JSON.stringify({
+            lint: { result: "success" },
+            build: { result: "failure" },
+            test: { result: "cancelled" },
+          }),
+          INPUT_TOKEN: "",
+          GITHUB_OUTPUT: outputFile,
+          GITHUB_STEP_SUMMARY: summaryFile,
+        },
+        () => run()
+      ),
+    /One or more upstream CI jobs did not succeed/
+  );
+
+  const outputs = parseGhaOutputs(outputFile);
+  assert.equal(outputs.status, "failed");
+  assert.equal(outputs["failed-count"], "2");
+
+  const summary = fs.readFileSync(summaryFile, "utf8");
+  assert.match(summary, /❌ Failed \(exit code 1\)/);
+  assert.match(summary, /\| \*\*Error Code\*\* \| `1` \|/);
+  assert.match(summary, /\| `build` \| ❌ failure \|/);
+  assert.match(summary, /\| `test` \| ❌ cancelled \|/);
+});
+
+test("run() expands paginated sub-workflow jobs from GitHub Actions API without job-results", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-gate-api-"));
+  const outputFile = path.join(tmpDir, "output.txt");
+  const summaryFile = path.join(tmpDir, "summary.md");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+
+  let baseApiUrl = "";
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, baseApiUrl);
+    if (url.pathname === "/repos/Haxrox/HaxGHA/actions/runs/98765/jobs") {
+      const page = url.searchParams.get("page") || "1";
+      if (page === "1") {
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          Link: `<${baseApiUrl}/repos/Haxrox/HaxGHA/actions/runs/98765/jobs?per_page=100&page=2>; rel="next"`,
+        });
+        res.end(
+          JSON.stringify({
+            jobs: [
+              { name: "CI / actionlint", status: "completed", conclusion: "success" },
+              { name: "CI Gate", status: "in_progress", conclusion: null },
+            ],
+          })
+        );
+        return;
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jobs: [{ name: "CI / zizmor", status: "completed", conclusion: "skipped" }],
+        })
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  baseApiUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    await withEnv(
+      {
+        "INPUT_JOB-RESULTS": undefined,
+        INPUT_TOKEN: "test-token",
+        GITHUB_REPOSITORY: "Haxrox/HaxGHA",
+        GITHUB_RUN_ID: "98765",
+        GITHUB_API_URL: baseApiUrl,
+        GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
+      () => run()
+    );
+
+    const outputs = parseGhaOutputs(outputFile);
+    assert.equal(outputs.status, "passed");
+    assert.deepEqual(JSON.parse(outputs.jobs), [
+      { name: "CI / actionlint", result: "success" },
+      { name: "CI / zizmor", result: "skipped" },
+    ]);
+
+    const summary = fs.readFileSync(summaryFile, "utf8");
+    assert.match(summary, /\| `CI \/ actionlint` \| ✅ success \|/);
+    assert.match(summary, /\| `CI \/ zizmor` \| ⏭️ skipped \|/);
+  } finally {
+    server.close();
+  }
+});
+
+test("run() falls back gracefully when GitHub API returns 403", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-gate-403-"));
+  const outputFile = path.join(tmpDir, "output.txt");
+  const summaryFile = path.join(tmpDir, "summary.md");
+  fs.writeFileSync(outputFile, "");
+  fs.writeFileSync(summaryFile, "");
+
+  const server = http.createServer((req, res) => {
+    assert.equal(req.method, "GET");
+    res.writeHead(403, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ message: "Resource not accessible by integration" }));
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+
+  try {
+    await withEnv(
+      {
+        "INPUT_JOB-RESULTS": JSON.stringify({
+          CI: { result: "success" },
+        }),
+        INPUT_TOKEN: "restricted-token",
+        GITHUB_REPOSITORY: "Haxrox/HaxGHA",
+        GITHUB_RUN_ID: "98765",
+        GITHUB_API_URL: `http://127.0.0.1:${port}`,
+        GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
+      () => run()
+    );
+
+    const outputs = parseGhaOutputs(outputFile);
+    assert.equal(outputs.status, "passed");
+    assert.deepEqual(JSON.parse(outputs.jobs), [{ name: "CI", result: "success" }]);
+  } finally {
+    server.close();
+  }
+});
+
+test("run() throws when API returns no jobs and job-results is empty", async () => {
+  await assert.rejects(
+    () =>
+      withEnv(
+        {
+          "INPUT_JOB-RESULTS": "{}",
+          INPUT_TOKEN: "",
+        },
+        () => run()
+      ),
+    /No completed jobs found/
+  );
+});

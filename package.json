@@ -7,8 +7,14 @@
   },
   "scripts": {
     "lint": "eslint .",
+    "lint:ci-gate": "eslint actions/ci-gate tests/ci-gate",
+    "lint:preflight": "eslint actions/preflight tests/preflight",
     "test": "node --test tests/**/*.test.js",
-    "check": "npm run lint && npm test"
+    "test:ci-gate": "node --test tests/ci-gate/*.test.js",
+    "test:preflight": "node --test tests/preflight/*.test.js",
+    "check": "npm run lint && npm test",
+    "check:ci-gate": "npm run lint:ci-gate && npm run test:ci-gate",
+    "check:preflight": "npm run lint:preflight && npm run test:preflight"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
