@@ -1,0 +1,42 @@
+name: Package Release Artifact
+description: Upload build outputs as a named GitHub Actions artifact for reuse-release
+
+inputs:
+  name:
+    description: Unique name for this build artifact
+    required: true
+  path:
+    description: Newline-separated files, directories, or glob patterns to package
+    required: true
+  retention-days:
+    description: Workflow artifact retention in days; 0 uses the repository default
+    required: false
+    default: "0"
+  compression-level:
+    description: Compression level from 0 (none) to 9 (maximum)
+    required: false
+    default: "6"
+
+outputs:
+  artifact-name:
+    description: Name of the uploaded artifact
+    value: ${{ inputs.name }}
+  artifact-digest:
+    description: SHA-256 digest of the uploaded artifact archive
+    value: ${{ steps.upload.outputs.artifact-digest }}
+  artifact-id:
+    description: GitHub Actions artifact ID
+    value: ${{ steps.upload.outputs.artifact-id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Upload release files
+      id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        compression-level: ${{ inputs.compression-level }}
