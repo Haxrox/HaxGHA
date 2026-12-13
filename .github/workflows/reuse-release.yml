@@ -116,16 +116,18 @@ jobs:
             exit 1
           fi
           VERSION="${RELEASE_TAG#"${FULL_PREFIX}"}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION}"
+          MAJOR="${VERSION%%.*}"
           TARGET_SHA=$(git rev-parse HEAD)
           COMMIT_URL="${SERVER_URL}/${REPO}/commit/${TARGET_SHA}"
           TAG_URL="${SERVER_URL}/${REPO}/releases/tag/${RELEASE_TAG}"
-          printf 'new-tag=%s\n' "${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
-          printf 'major-tag=%s%s\n' "${FULL_PREFIX}" "${MAJOR}" >> "${GITHUB_OUTPUT}"
-          printf 'target-sha=%s\n' "${TARGET_SHA}" >> "${GITHUB_OUTPUT}"
-          printf 'commit-url=%s\n' "${COMMIT_URL}" >> "${GITHUB_OUTPUT}"
-          printf 'tag-url=%s\n' "${TAG_URL}" >> "${GITHUB_OUTPUT}"
-          printf 'tag-increment=%s\n' "${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          {
+            printf 'new-tag=%s\n' "${RELEASE_TAG}"
+            printf 'major-tag=%s%s\n' "${FULL_PREFIX}" "${MAJOR}"
+            printf 'target-sha=%s\n' "${TARGET_SHA}"
+            printf 'commit-url=%s\n' "${COMMIT_URL}"
+            printf 'tag-url=%s\n' "${TAG_URL}"
+            printf 'tag-increment=%s\n' "${RELEASE_TAG}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Create version tag and update major tag
         shell: bash
