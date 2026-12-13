@@ -20,7 +20,7 @@
     "check:preflight-gate": "npm run lint:preflight-gate && npm run test:preflight-gate"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.2",
+    "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0"
   }
