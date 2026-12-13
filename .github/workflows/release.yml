@@ -11,6 +11,7 @@ on:
         options:
           - ci-gate
           - release
+          - release-artifact
           - preflight
           - preflight-gate
       release_type:
@@ -51,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${TARGET}" in
-            ci-gate|preflight|preflight-gate|release)
+            ci-gate|preflight|preflight-gate|release|release-artifact)
               printf 'value=%s\n' "${TARGET}" >> "${GITHUB_OUTPUT}"
               ;;
             *)
