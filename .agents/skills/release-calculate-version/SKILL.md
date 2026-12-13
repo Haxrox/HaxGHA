@@ -1,11 +1,11 @@
 ---
-name: haxgha-release-version-calculate
-description: Calculate the next semantic release tag with HaxGHA's release-version-calculate action and pass it through a release workflow.
+name: haxgha-release-calculate-version
+description: Calculate the next semantic release tag with HaxGHA's release-calculate-version action and pass it through a release workflow.
 ---
 
 # HaxGHA Release Version Calculate
 
-Use `Haxrox/HaxGHA/actions/release-version-calculate@release-v1` in a regular workflow job to calculate a release tag. Read [`docs/release-version-calculate.md`](../../../docs/release-version-calculate.md) for the action's inputs, outputs, and versioning behavior.
+Use `Haxrox/HaxGHA/actions/release-calculate-version@release-v1` in a regular workflow job to calculate a release tag. Read [`docs/release-calculate-version.md`](../../../docs/release-calculate-version.md) for the action's inputs, outputs, and versioning behavior.
 
 - Check out the repository with tags available (`fetch-depth: 0`) before using the action.
 - Set `bump` to `major`, `minor`, or `patch`; optionally set `version-prefix` and `version-separator`.
