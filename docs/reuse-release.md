@@ -80,6 +80,43 @@ permissions:
 
 When either artifact input is used, the reusable workflow looks up the selected artifacts in the calling workflow run, checks that they belong to the target commit, downloads them, and uploads their files to the GitHub Release. Missing, expired, ambiguous, or mismatched artifacts fail the release job. Artifact names and digests are JSON arrays because reusable workflow inputs are strings.
 
+## Build-to-release handoff
+
+Use [`actions/release-artifact`](../actions/release-artifact/action.yml) after building to upload the files and capture the artifact name and digest. It fails if the configured paths match no files. The release job can select the uploaded artifact by name or digest:
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact-name: ${{ steps.package.outputs.artifact-name }}
+      artifact-digest: ${{ steps.package.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./build-release.sh
+      - id: package
+        uses: Haxrox/HaxGHA/actions/release-artifact@release-v1
+        with:
+          name: release-linux-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  release:
+    needs: build
+    uses: Haxrox/HaxGHA/.github/workflows/reuse-release.yml@release-v1
+    permissions:
+      actions: read
+      contents: write
+    with:
+      bump: patch
+      artifact-digests: '["${{ needs.build.outputs.artifact-digest }}"]'
+```
+
+Use either input, or both to select artifacts by either identifier; duplicate selections are deduplicated. Keep build and release jobs in the same workflow run. Build from the commit being released so the reusable release workflow can verify the artifact run's source commit.
+
+The handoff artifact defaults to the repository's configured Actions artifact retention (`retention-days: 0`); GitHub Actions artifacts cannot have unlimited retention. The files uploaded to the GitHub Release are separate release assets and remain available with that release until it is deleted or the assets are removed. Set a positive `retention-days` on the composite action only if you want the temporary handoff artifact to have a specific retention period.
+
 ## Behavior
 
 1. **Checkout & Validation:** Checks out the repository with `fetch-depth: 0` at `inputs.ref || github.sha`, then validates `bump` (`major`, `minor`, `patch`) and `version-separator` (`/`, `-`, `_`).

@@ -305,6 +305,8 @@ jobs:
             exit 1
           fi
 
+          mapfile -t IDS < <(printf '%s\n' "${IDS[@]}" | awk '!seen[$0]++')
+
           printf 'artifact-ids=%s\n' "$(IFS=,; printf '%s' "${IDS[*]}")" >> "${GITHUB_OUTPUT}"
 
       - name: Download release artifacts
