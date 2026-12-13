@@ -4,6 +4,8 @@ Creates an annotated tag and GitHub Release for a caller-supplied semantic versi
 
 **Workflow file:** [`.github/workflows/reuse-release.yml`](../.github/workflows/reuse-release.yml)
 
+Related action guides: [calculate a release version](release-version-calculate.md) and [package release artifacts](release-artifact.md).
+
 ## Usage
 
 Calculate a version in a normal job, make any desired source edits, push that commit, then pass the calculated tag and pushed commit to the release job:

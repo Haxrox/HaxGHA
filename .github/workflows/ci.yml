@@ -74,6 +74,7 @@ jobs:
     steps:
       - name: Check preflight gate
         id: gate
+        # See docs/preflight-gate.md for decision lookup behavior.
         uses: $/actions/preflight-gate
         with:
           jobs: ${{ inputs.jobs }}
@@ -114,6 +115,7 @@ jobs:
     steps:
       - name: Check preflight gate
         id: gate
+        # See docs/preflight-gate.md for decision lookup behavior.
         uses: $/actions/preflight-gate
         with:
           jobs: ${{ inputs.jobs }}

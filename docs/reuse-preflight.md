@@ -5,6 +5,8 @@ Preflight decides whether CI should run by checking changed paths and optional o
 **Workflow:** [`.github/workflows/reuse-preflight.yml`](../.github/workflows/reuse-preflight.yml)  
 **Action:** [`actions/preflight`](../actions/preflight/action.yml)
 
+For gating individual jobs or matrix legs from the returned decision map, see the [preflight-gate action guide](preflight-gate.md).
+
 ## Use the reusable workflow
 
 Call this once near the start of a workflow, then use its outputs to gate jobs. Pin the reference to a published tag (shown here as `preflight-v1`).
