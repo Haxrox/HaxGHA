@@ -53,7 +53,7 @@ jobs:
     permissions:
       contents: write
     with:
-      bump: patch
+      release-tag: v1.2.3
 ```
 
 ## Repository Structure
@@ -64,7 +64,8 @@ jobs:
 - `.github/workflows/ci-gate.yml` — Repository CI workflow calling `ci.yml` and `reuse-ci-gate.yml`.
 - `.github/workflows/release.yml` — Manual `workflow_dispatch` workflow for releasing `ci-gate` or `release` targets.
 - `.github/dependabot.yml` — Weekly Dependabot updates for `github-actions`.
-- `actions/` — Reserved for future custom composite/JavaScript actions.
+- `actions/release-calculate-version` — Composite action to calculate the next semantic version tag.
+- `actions/` — Custom composite actions.
 
 ## License
 

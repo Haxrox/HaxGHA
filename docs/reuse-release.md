@@ -1,31 +1,52 @@
 # Reusable Release
 
-Automates semantic versioning (`major`, `minor`, `patch`), creates an annotated release tag, force-updates a floating major tag, and publishes a GitHub Release with annotations and a step summary.
+Creates an annotated tag and GitHub Release for a caller-supplied semantic version tag, force-updates the floating major tag, and attaches selected workflow artifacts. Calculate the tag separately with [`actions/release-calculate-version`](../actions/release-calculate-version/action.yml). This lets the caller update source files and push a commit before invoking the release workflow.
 
 **Workflow file:** [`.github/workflows/reuse-release.yml`](../.github/workflows/reuse-release.yml)
 
+Related action guides: [calculate a release version](release-calculate-version.md) and [package release artifacts](release-artifact.md).
+
 ## Usage
+
+Calculate a version in a normal job, make any desired source edits, push that commit, then pass the calculated tag and pushed commit to the release job:
+
+```yaml
+jobs:
+  calculate:
+    runs-on: ubuntu-latest
+    outputs:
+      new-tag: ${{ steps.version.outputs.new-tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: version
+        uses: Haxrox/HaxGHA/actions/release-calculate-version@release-v1
+        with:
+          bump: patch
+      # Optional: update source version files and push the resulting commit.
+
+  release:
+    needs: calculate
+    uses: Haxrox/HaxGHA/.github/workflows/reuse-release.yml@release-v1
+    permissions:
+      actions: read
+      contents: write
+    with:
+      release-tag: ${{ needs.calculate.outputs.new-tag }}
+      ref: ${{ github.sha }} # replace with the pushed commit SHA when source files were edited
+```
 
 ### Standard Repository Release (`v1.0.1`, `v1`)
 
 ```yaml
-on:
-  workflow_dispatch:
-    inputs:
-      bump:
-        description: "Version increment"
-        type: choice
-        required: true
-        default: patch
-        options: [patch, minor, major]
-
 jobs:
   release:
     uses: Haxrox/HaxGHA/.github/workflows/reuse-release.yml@release-v1
     permissions:
       contents: write
     with:
-      bump: ${{ inputs.bump }}
+      release-tag: v1.0.1
 ```
 
 ### Prefixed Component Release (e.g. `my-tool-v1.0.1`, `my-tool-v1`)
@@ -39,7 +60,7 @@ jobs:
     with:
       version-prefix: "my-tool"
       version-separator: "-"
-      bump: minor
+      release-tag: my-tool-v1.1.0
       generate-notes: true
 ```
 
@@ -47,10 +68,10 @@ jobs:
 
 | Input | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `bump` | `string` | Yes | — | Version increment type: `major`, `minor`, or `patch`. |
-| `version-prefix` | `string` | No | `""` | Optional tag prefix before `v<major>.<minor>.<patch>` (e.g. `ci-gate` produces `ci-gate-v1.0.0`). |
-| `version-separator` | `string` | No | `"-"` | Separator between `version-prefix` and `v`: `/`, `-`, or `_`. Ignored when `version-prefix` is empty. |
-| `ref` | `string` | No | `""` | Commit SHA, branch, or tag to release. Defaults to `${{ github.sha }}`. |
+| `release-tag` | `string` | Yes | — | Pre-calculated full tag, such as `v1.2.3` or `my-tool-v1.2.3`. |
+| `version-prefix` | `string` | No | `""` | Optional prefix used to validate the supplied tag and update the matching floating major tag. |
+| `version-separator` | `string` | No | `"-"` | Separator between `version-prefix` and `v`: `/`, `-`, or `_`. |
+| `ref` | `string` | No | `""` | Commit SHA, branch, or tag to release. Defaults to `${{ github.sha }}`; pass the commit created after source edits. |
 | `generate-notes` | `boolean` | No | `true` | Whether GitHub auto-generates release notes. When `false`, uses `"Release <new-tag>"`. |
 | `artifact-names` | `string` | No | `[]` | JSON array of artifact names from this workflow run to attach (for example, `["linux-x64","windows-x64"]`). Every artifact must come from the commit being released. |
 | `artifact-digests` | `string` | No | `[]` | JSON array of SHA-256 artifact digests to attach. Accepts values with or without the `sha256:` prefix. Each digest must identify an artifact from the commit being released. |
@@ -59,7 +80,7 @@ jobs:
 
 | Output | Description |
 |---|---|
-| `tag-increment` | Version transition string (e.g. `v1.0.0 -> v1.0.1`, or `\<none\> -> v1.0.1`). |
+| `tag-increment` | Kept for compatibility; contains the released tag. |
 | `new-tag` | Newly created semantic version tag. |
 | `major-tag` | Updated floating major tag (e.g. `v1` or `ci-gate-v1`). |
 | `commit-sha` | Target git commit SHA tagged for the release. |
@@ -109,7 +130,7 @@ jobs:
       actions: read
       contents: write
     with:
-      bump: patch
+      release-tag: v1.0.1
       artifact-digests: '["${{ needs.build.outputs.artifact-digest }}"]'
 ```
 
@@ -119,8 +140,7 @@ The handoff artifact defaults to the repository's configured Actions artifact re
 
 ## Behavior
 
-1. **Checkout & Validation:** Checks out the repository with `fetch-depth: 0` at `inputs.ref || github.sha`, then validates `bump` (`major`, `minor`, `patch`) and `version-separator` (`/`, `-`, `_`).
-2. **Version Computation:** Fetches all tags and finds the highest existing `<prefix>v<major>.<minor>.<patch>` tag via `sort -V`. If no matching tag exists, it starts from `1.0.0` as the base before applying `bump` (resulting in `1.0.1` for `patch`, `1.1.0` for `minor`, or `2.0.0` for `major`).
-3. **Tagging:** Configures git as `github-actions[bot]`, fails if `new-tag` already exists, creates an annotated `new-tag`, and force-updates the annotated floating `major-tag`.
-4. **GitHub Release:** Runs `gh release create` targeting the resolved commit SHA.
-5. **Reporting:** Emits `::notice` annotations and writes a `## Release Summary` table to `$GITHUB_STEP_SUMMARY` with links to the commit, tag, release, and workflow run.
+1. **Checkout & Validation:** Checks out `inputs.ref || github.sha` and validates the supplied `release-tag` against the optional prefix.
+2. **Tagging:** Fails if `release-tag` already exists, creates an annotated tag at the checked-out commit, and force-updates the matching floating major tag.
+3. **GitHub Release & Assets:** Creates a GitHub Release targeting that commit and uploads selected workflow artifacts.
+4. **Reporting:** Emits `::notice` annotations and writes a `## Release Summary` table to `$GITHUB_STEP_SUMMARY`.

@@ -1,4 +1,5 @@
 name: Reusable Release
+# Related action guides: docs/release-calculate-version.md and docs/release-artifact.md
 
 on:
   workflow_call:
@@ -13,8 +14,8 @@ on:
         type: string
         required: false
         default: "-"
-      bump:
-        description: "Version increment type: major, minor, or patch"
+      release-tag:
+        description: "Pre-calculated semantic release tag"
         type: string
         required: true
       ref:
@@ -39,7 +40,7 @@ on:
         default: "[]"
     outputs:
       tag-increment:
-        description: "Version transition (e.g. v1.0.0 -> v1.0.1)"
+        description: "Released version tag"
         value: ${{ jobs.release.outputs.tag-increment }}
       new-tag:
         description: "Newly created version tag"
@@ -68,20 +69,20 @@ permissions:
   contents: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.ref }}-${{ inputs.version-prefix || 'release' }}-${{ inputs.bump }}-${{ github.run_id }}
+  group: ${{ github.workflow }}-${{ inputs.ref }}-${{ inputs.release-tag }}-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
   release:
-    name: release ${{ inputs.version-prefix }} ${{ inputs.bump }}
+    name: release ${{ inputs.release-tag }}
     runs-on: ubuntu-latest
     outputs:
-      tag-increment: ${{ steps.compute-version.outputs.tag-increment }}
-      new-tag: ${{ steps.compute-version.outputs.new-tag }}
-      major-tag: ${{ steps.compute-version.outputs.major-tag }}
-      commit-sha: ${{ steps.compute-version.outputs.target-sha }}
-      commit-url: ${{ steps.compute-version.outputs.commit-url }}
-      tag-url: ${{ steps.compute-version.outputs.tag-url }}
+      tag-increment: ${{ steps.resolve-release.outputs.tag-increment }}
+      new-tag: ${{ steps.resolve-release.outputs.new-tag }}
+      major-tag: ${{ steps.resolve-release.outputs.major-tag }}
+      commit-sha: ${{ steps.resolve-release.outputs.target-sha }}
+      commit-url: ${{ steps.resolve-release.outputs.commit-url }}
+      tag-url: ${{ steps.resolve-release.outputs.tag-url }}
       release-url: ${{ steps.create-release.outputs.release-url }}
       action-url: ${{ steps.emit-annotations.outputs.action-url }}
       assets: ${{ steps.upload-assets.outputs.asset-names }}
@@ -92,123 +93,48 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
 
-      - name: Validate inputs
-        id: validate-inputs
+      - name: Validate release tag and resolve commit
+        id: resolve-release
         shell: bash
         env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
           RAW_PREFIX: ${{ inputs.version-prefix }}
           SEPARATOR: ${{ inputs.version-separator }}
-          BUMP: ${{ inputs.bump }}
-        run: |
-          set -euo pipefail
-
-          case "${BUMP}" in
-            major|minor|patch) ;;
-            *)
-              printf '::error::Invalid bump '\''%s'\''. Must be one of: major, minor, patch.\n' "${BUMP}"
-              exit 1
-              ;;
-          esac
-
-          case "${SEPARATOR}" in
-            /|-|_) ;;
-            *)
-              printf '::error::Invalid version-separator '\''%s'\''. Must be '\''/'\'' or '\''-'\''.\n' "${SEPARATOR}"
-              exit 1
-              ;;
-          esac
-
-          if [[ -n "${RAW_PREFIX}" ]]; then
-            PREFIX="${RAW_PREFIX}${SEPARATOR}"
-          else
-            PREFIX=""
-          fi
-
-          FULL_PREFIX="${PREFIX}v"
-
-          printf 'Validated bump:        %s\n' "${BUMP}"
-          printf 'Validated separator:   %s\n' "${SEPARATOR}"
-          printf 'Resolved full prefix:  %s\n' "${FULL_PREFIX}"
-
-          printf 'full-prefix=%s\n' "${FULL_PREFIX}" >> "${GITHUB_OUTPUT}"
-
-      - name: Compute next version
-        id: compute-version
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FULL_PREFIX: ${{ steps.validate-inputs.outputs.full-prefix }}
-          BUMP: ${{ inputs.bump }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-
-          git fetch --tags --force origin
-
-          ESCAPED_FULL_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed "s/[][\.*^$()+?{|]/\\&/g")
-          LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
-            | grep -E "^${ESCAPED_FULL_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" \
-            | sort -V \
-            | tail -n 1 || true)
-
-          if [[ -z "${LATEST_TAG}" ]]; then
-            MAJOR=1
-            MINOR=0
-            PATCH=0
-            PREV_LABEL="\<none\>"
-          else
-            SEMVER="${LATEST_TAG#"${FULL_PREFIX}"}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "${SEMVER}"
-            PREV_LABEL="${LATEST_TAG}"
-          fi
-
-          case "${BUMP}" in
-            major)
-              MAJOR=$((MAJOR + 1))
-              MINOR=0
-              PATCH=0
-              ;;
-            minor)
-              MINOR=$((MINOR + 1))
-              PATCH=0
-              ;;
-            patch)
-              PATCH=$((PATCH + 1))
-              ;;
+          case "${SEPARATOR}" in
+            /|-|_) ;;
+            *) printf '::error::Invalid version-separator %s. Use /, -, or _.\n' "${SEPARATOR}"; exit 1 ;;
           esac
-
-          NEW_TAG="${FULL_PREFIX}${MAJOR}.${MINOR}.${PATCH}"
-          MAJOR_TAG="${FULL_PREFIX}${MAJOR}"
+          PREFIX="${RAW_PREFIX}"
+          if [[ -n "${PREFIX}" ]]; then PREFIX+="${SEPARATOR}"; fi
+          FULL_PREFIX="${PREFIX}v"
+          if [[ ! "${RELEASE_TAG}" =~ ^${FULL_PREFIX}[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '::error::Release tag %s must match %sv<major>.<minor>.<patch>.\n' "${RELEASE_TAG}" "${PREFIX}"
+            exit 1
+          fi
+          VERSION="${RELEASE_TAG#"${FULL_PREFIX}"}"
+          MAJOR="${VERSION%%.*}"
           TARGET_SHA=$(git rev-parse HEAD)
-          TAG_INCREMENT="${PREV_LABEL} -> ${NEW_TAG}"
           COMMIT_URL="${SERVER_URL}/${REPO}/commit/${TARGET_SHA}"
-          TAG_URL="${SERVER_URL}/${REPO}/releases/tag/${NEW_TAG}"
-
-          printf 'Previous tag:   %s\n' "${PREV_LABEL}"
-          printf 'New tag:        %s\n' "${NEW_TAG}"
-          printf 'Tag increment:  %s\n' "${TAG_INCREMENT}"
-          printf 'Major tag:      %s\n' "${MAJOR_TAG}"
-          printf 'Target SHA:     %s\n' "${TARGET_SHA}"
-          printf 'Commit URL:     %s\n' "${COMMIT_URL}"
-          printf 'Tag URL:        %s\n' "${TAG_URL}"
-
+          TAG_URL="${SERVER_URL}/${REPO}/releases/tag/${RELEASE_TAG}"
           {
-            printf 'prev-tag=%s\n' "${PREV_LABEL}"
-            printf 'new-tag=%s\n' "${NEW_TAG}"
-            printf 'major-tag=%s\n' "${MAJOR_TAG}"
+            printf 'new-tag=%s\n' "${RELEASE_TAG}"
+            printf 'major-tag=%s%s\n' "${FULL_PREFIX}" "${MAJOR}"
             printf 'target-sha=%s\n' "${TARGET_SHA}"
-            printf 'tag-increment=%s\n' "${TAG_INCREMENT}"
             printf 'commit-url=%s\n' "${COMMIT_URL}"
             printf 'tag-url=%s\n' "${TAG_URL}"
+            printf 'tag-increment=%s\n' "${RELEASE_TAG}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Create version tag and update major tag
         shell: bash
         env:
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
+          NEW_TAG: ${{ steps.resolve-release.outputs.new-tag }}
+          MAJOR_TAG: ${{ steps.resolve-release.outputs.major-tag }}
+          TARGET_SHA: ${{ steps.resolve-release.outputs.target-sha }}
         run: |
           set -euo pipefail
 
@@ -231,10 +157,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          NEW_TAG: ${{ steps.resolve-release.outputs.new-tag }}
           REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
-          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
+          TARGET_SHA: ${{ steps.resolve-release.outputs.target-sha }}
+          TAG_URL: ${{ steps.resolve-release.outputs.tag-url }}
           GEN_NOTES: ${{ inputs.generate-notes }}
         run: |
           set -euo pipefail
@@ -267,7 +193,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
+          TARGET_SHA: ${{ steps.resolve-release.outputs.target-sha }}
           ARTIFACT_NAMES: ${{ inputs.artifact-names }}
           ARTIFACT_DIGESTS: ${{ inputs.artifact-digests }}
         run: |
@@ -322,7 +248,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          NEW_TAG: ${{ steps.resolve-release.outputs.new-tag }}
         run: |
           set -euo pipefail
 
@@ -363,12 +289,12 @@ jobs:
         id: emit-annotations
         shell: bash
         env:
-          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
-          MAJOR_TAG: ${{ steps.compute-version.outputs.major-tag }}
-          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
-          TAG_INCREMENT: ${{ steps.compute-version.outputs.tag-increment }}
-          COMMIT_URL: ${{ steps.compute-version.outputs.commit-url }}
-          TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
+          NEW_TAG: ${{ steps.resolve-release.outputs.new-tag }}
+          MAJOR_TAG: ${{ steps.resolve-release.outputs.major-tag }}
+          TARGET_SHA: ${{ steps.resolve-release.outputs.target-sha }}
+          TAG_INCREMENT: ${{ steps.resolve-release.outputs.tag-increment }}
+          COMMIT_URL: ${{ steps.resolve-release.outputs.commit-url }}
+          TAG_URL: ${{ steps.resolve-release.outputs.tag-url }}
           RELEASE_URL: ${{ steps.create-release.outputs.release-url }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
@@ -380,14 +306,14 @@ jobs:
 
           ACTION_URL="${SERVER_URL}/${REPO}/actions/runs/${RUN_ID}"
           printf "action-url=%s\n" "${ACTION_URL}" >> "${GITHUB_OUTPUT}"
-          printf "Tag increment: %s\n" "${TAG_INCREMENT}"
+          printf "Version tag:   %s\n" "${TAG_INCREMENT}"
           printf "Commit:        %s (%s)\n" "${TARGET_SHA}" "${COMMIT_URL}"
           printf "Release tag:   %s (%s)\n" "${NEW_TAG}" "${TAG_URL}"
           printf "Major tag:     %s\n" "${MAJOR_TAG}"
           printf "Release URL:   %s\n" "${RELEASE_URL}"
           printf "Action URL:    %s\n" "${ACTION_URL}"
 
-          printf "::notice title=Release Tag Increment::%s (%s)\n" "${TAG_INCREMENT}" "${TAG_URL}"
+          printf "::notice title=Release Version::%s (%s)\n" "${TAG_INCREMENT}" "${TAG_URL}"
           printf "::notice title=Release Commit::%s - %s\n" "${TARGET_SHA}" "${COMMIT_URL}"
           printf "::notice title=Release Tag Link::%s - %s\n" "${NEW_TAG}" "${TAG_URL}"
           printf "::notice title=GitHub Release URL::%s\n" "${RELEASE_URL}"
@@ -397,7 +323,7 @@ jobs:
             printf "## Release Summary\n\n"
             printf "| Field | Value |\n"
             printf "|---|---|\n"
-            printf "| **Tag Increment** | %s |\n" "${TAG_INCREMENT}"
+            printf "| **Version Tag** | %s |\n" "${TAG_INCREMENT}"
             printf "| **Commit** | [(%s)](%s) |\n" "${TARGET_SHA:0:7}" "${COMMIT_URL}"
             printf "| **Release Tag** | [(%s)](%s) |\n" "${NEW_TAG}" "${TAG_URL}"
             printf "| **Floating Major Tag** | %s |\n" "${MAJOR_TAG}"

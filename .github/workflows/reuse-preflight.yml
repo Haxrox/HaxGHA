@@ -1,4 +1,5 @@
 name: Reusable Preflight
+# Companion per-job gating action guide: docs/preflight-gate.md
 
 on:
   workflow_call:
