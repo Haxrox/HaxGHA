@@ -12,6 +12,7 @@ on:
           - ci-gate
           - release
           - release-artifact
+          - release-version-calculate
           - preflight
           - preflight-gate
       release_type:
@@ -98,9 +99,10 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
       - id: version
         # See docs/release-calculate-version.md for action inputs and outputs.
-        uses: ./actions/release-calculate-version
+        uses: $/actions/release-calculate-version
         with:
           bump: ${{ inputs.release_type }}
           version-prefix: ${{ needs.setup.outputs.version-prefix }}
