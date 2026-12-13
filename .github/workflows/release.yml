@@ -88,8 +88,24 @@ jobs:
     with:
       jobs: ${{ needs.preflight.outputs.jobs }}
 
+  calculate-version:
+    needs: [setup, preflight]
+    runs-on: ubuntu-latest
+    outputs:
+      release-tag: ${{ steps.version.outputs.new-tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.sha }}
+      - id: version
+        uses: ./actions/release-version-calculate
+        with:
+          bump: ${{ inputs.release_type }}
+          version-prefix: ${{ needs.setup.outputs.version-prefix }}
+
   release:
-    needs: [ci, setup]
+    needs: [ci, setup, calculate-version]
     if: ${{ !cancelled() }}
     uses: $/.github/workflows/reuse-release.yml
     permissions:
@@ -97,5 +113,5 @@ jobs:
       contents: write
     with:
       version-prefix: ${{ needs.setup.outputs.version-prefix }}
-      bump: ${{ inputs.release_type }}
+      release-tag: ${{ needs.calculate-version.outputs.release-tag }}
       ref: ${{ inputs.ref }}

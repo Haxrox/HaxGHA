@@ -1,0 +1,83 @@
+name: Calculate Release Version
+description: Calculate the next semantic release tag from the repository's existing tags
+
+inputs:
+  bump:
+    description: Version increment type
+    required: true
+  version-prefix:
+    description: Optional tag prefix before v (for example, ci-gate)
+    required: false
+    default: ""
+  version-separator:
+    description: Separator between version-prefix and v
+    required: false
+    default: "-"
+
+outputs:
+  previous-tag:
+    description: Highest matching existing tag, or <none>
+    value: ${{ steps.compute.outputs.previous-tag }}
+  new-tag:
+    description: Calculated release tag
+    value: ${{ steps.compute.outputs.new-tag }}
+  version:
+    description: Calculated semantic version without prefix
+    value: ${{ steps.compute.outputs.version }}
+  major-tag:
+    description: Floating major tag for this release
+    value: ${{ steps.compute.outputs.major-tag }}
+  tag-increment:
+    description: Version transition
+    value: ${{ steps.compute.outputs.tag-increment }}
+
+runs:
+  using: composite
+  steps:
+    - name: Calculate next version
+      id: compute
+      shell: bash
+      env:
+        BUMP: ${{ inputs.bump }}
+        RAW_PREFIX: ${{ inputs.version-prefix }}
+        SEPARATOR: ${{ inputs.version-separator }}
+      run: |
+        set -euo pipefail
+        case "${BUMP}" in
+          major|minor|patch) ;;
+          *) printf '::error::Invalid bump %s. Use major, minor, or patch.\n' "${BUMP}"; exit 1 ;;
+        esac
+        case "${SEPARATOR}" in
+          /|-|_) ;;
+          *) printf '::error::Invalid version-separator %s. Use /, -, or _.\n' "${SEPARATOR}"; exit 1 ;;
+        esac
+
+        PREFIX="${RAW_PREFIX}"
+        if [[ -n "${PREFIX}" ]]; then PREFIX+="${SEPARATOR}"; fi
+        FULL_PREFIX="${PREFIX}v"
+        git fetch --tags --force origin
+        ESCAPED_PREFIX=$(printf '%s' "${FULL_PREFIX}" | sed 's/[][\\.*^$()+?{|]/\\&/g')
+        LATEST_TAG=$(git tag -l "${FULL_PREFIX}[0-9]*.[0-9]*.[0-9]*" \
+          | grep -E "^${ESCAPED_PREFIX}[0-9]+\\.[0-9]+\\.[0-9]+$" \
+          | sort -V | tail -n 1 || true)
+        if [[ -z "${LATEST_TAG}" ]]; then
+          MAJOR=1; MINOR=0; PATCH=0; PREVIOUS='<none>'
+        else
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#"${FULL_PREFIX}"}"
+          PREVIOUS="${LATEST_TAG}"
+        fi
+        case "${BUMP}" in
+          major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+          minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+          patch) PATCH=$((PATCH + 1)) ;;
+        esac
+        VERSION="${MAJOR}.${MINOR}.${PATCH}"
+        NEW_TAG="${FULL_PREFIX}${VERSION}"
+        MAJOR_TAG="${FULL_PREFIX}${MAJOR}"
+        {
+          printf 'previous-tag=%s\n' "${PREVIOUS}"
+          printf 'new-tag=%s\n' "${NEW_TAG}"
+          printf 'version=%s\n' "${VERSION}"
+          printf 'major-tag=%s\n' "${MAJOR_TAG}"
+          printf 'tag-increment=%s -> %s\n' "${PREVIOUS}" "${NEW_TAG}"
+        } >> "${GITHUB_OUTPUT}"
