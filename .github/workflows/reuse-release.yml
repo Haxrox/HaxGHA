@@ -27,6 +27,16 @@ on:
         type: boolean
         required: false
         default: true
+      artifact-names:
+        description: "JSON array of workflow artifact names to attach to the release"
+        type: string
+        required: false
+        default: "[]"
+      artifact-digests:
+        description: "JSON array of workflow artifact SHA-256 digests to attach to the release"
+        type: string
+        required: false
+        default: "[]"
     outputs:
       tag-increment:
         description: "Version transition (e.g. v1.0.0 -> v1.0.1)"
@@ -54,6 +64,7 @@ on:
         value: ${{ jobs.release.outputs.action-url }}
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -73,6 +84,7 @@ jobs:
       tag-url: ${{ steps.compute-version.outputs.tag-url }}
       release-url: ${{ steps.create-release.outputs.release-url }}
       action-url: ${{ steps.emit-annotations.outputs.action-url }}
+      assets: ${{ steps.upload-assets.outputs.asset-names }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -220,6 +232,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+          REPO: ${{ github.repository }}
           TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
           TAG_URL: ${{ steps.compute-version.outputs.tag-url }}
           GEN_NOTES: ${{ inputs.generate-notes }}
@@ -246,6 +259,104 @@ jobs:
           printf 'Created release: %s\n' "${RELEASE_URL}"
           printf 'release-url=%s\n' "${RELEASE_URL}" >> "${GITHUB_OUTPUT}"
 
+      - name: Resolve requested artifacts
+        id: resolve-artifacts
+        if: ${{ inputs.artifact-names != '[]' || inputs.artifact-digests != '[]' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          TARGET_SHA: ${{ steps.compute-version.outputs.target-sha }}
+          ARTIFACT_NAMES: ${{ inputs.artifact-names }}
+          ARTIFACT_DIGESTS: ${{ inputs.artifact-digests }}
+        run: |
+          set -euo pipefail
+
+          jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' <<<"${ARTIFACT_NAMES}" >/dev/null
+          jq -e 'type == "array" and all(.[]; type == "string" and test("^(sha256:)?[0-9a-fA-F]{64}$"))' <<<"${ARTIFACT_DIGESTS}" >/dev/null
+
+          ARTIFACTS=$(gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" --jq '.artifacts[] | select(.expired == false) | {id, name, digest, head_sha: .workflow_run.head_sha}')
+          IDS=()
+
+          while IFS= read -r name; do
+            [[ -z "${name}" ]] && continue
+            MATCHES=$(jq -s --arg name "${name}" --arg sha "${TARGET_SHA}" '[.[] | select(.name == $name and .head_sha == $sha)] | length' <<<"${ARTIFACTS}")
+            if [[ "${MATCHES}" != "1" ]]; then
+              printf '::error::Expected exactly one unexpired artifact named %s for commit %s; found %s.\n' "${name}" "${TARGET_SHA}" "${MATCHES}"
+              exit 1
+            fi
+            IDS+=("$(jq -rs --arg name "${name}" --arg sha "${TARGET_SHA}" '.[] | select(.name == $name and .head_sha == $sha) | .id' <<<"${ARTIFACTS}")")
+          done < <(jq -r '.[]' <<<"${ARTIFACT_NAMES}")
+
+          while IFS= read -r digest; do
+            [[ -z "${digest}" ]] && continue
+            [[ "${digest}" == sha256:* ]] || digest="sha256:${digest}"
+            MATCHES=$(jq -s --arg digest "${digest,,}" --arg sha "${TARGET_SHA}" '[.[] | select((.digest | ascii_downcase) == $digest and .head_sha == $sha)] | length' <<<"${ARTIFACTS}")
+            if [[ "${MATCHES}" != "1" ]]; then
+              printf '::error::Expected exactly one unexpired artifact with digest %s for commit %s; found %s.\n' "${digest}" "${TARGET_SHA}" "${MATCHES}"
+              exit 1
+            fi
+            IDS+=("$(jq -rs --arg digest "${digest,,}" --arg sha "${TARGET_SHA}" '.[] | select((.digest | ascii_downcase) == $digest and .head_sha == $sha) | .id' <<<"${ARTIFACTS}")")
+          done < <(jq -r '.[]' <<<"${ARTIFACT_DIGESTS}")
+
+          if [[ ${#IDS[@]} -eq 0 ]]; then
+            printf '::error::No artifacts were selected.\n'
+            exit 1
+          fi
+
+          printf 'artifact-ids=%s\n' "$(IFS=,; printf '%s' "${IDS[*]}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Download release artifacts
+        if: ${{ steps.resolve-artifacts.outputs.artifact-ids != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.resolve-artifacts.outputs.artifact-ids }}
+          path: release-assets
+
+      - name: Upload assets to GitHub Release
+        id: upload-assets
+        if: ${{ steps.resolve-artifacts.outputs.artifact-ids != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.compute-version.outputs.new-tag }}
+        run: |
+          set -euo pipefail
+
+          mapfile -d '' ASSETS < <(find release-assets -type f -print0 | sort -z)
+          if [[ ${#ASSETS[@]} -eq 0 ]]; then
+            printf '::error::Selected artifacts contained no files.\n'
+            exit 1
+          fi
+
+          declare -A BASENAMES=()
+          for asset in "${ASSETS[@]}"; do
+            basename="${asset##*/}"
+            if [[ -n "${BASENAMES[${basename}]:-}" ]]; then
+              printf '::error::Multiple selected artifacts contain a file named %s.\n' "${basename}"
+              exit 1
+            fi
+            BASENAMES["${basename}"]=1
+          done
+
+          gh release upload "${NEW_TAG}" "${ASSETS[@]}"
+
+          RELEASE_ID=$(gh release view "${NEW_TAG}" --json databaseId --jq .databaseId)
+          RELEASE_ASSETS=$(gh api "repos/${REPO}/releases/${RELEASE_ID}" --jq '[.assets[] | {name, url: .browser_download_url}]')
+          NAMES=()
+          for asset in "${ASSETS[@]}"; do
+            NAMES+=("${asset##*/}")
+          done
+          {
+            printf 'asset-names<<ASSET_NAMES_EOF\n'
+            jq -cn --args '$ARGS.positional' "${NAMES[@]}"
+            printf 'ASSET_NAMES_EOF\n'
+            printf 'asset-links<<ASSET_LINKS_EOF\n'
+            printf '%s\n' "${RELEASE_ASSETS}"
+            printf 'ASSET_LINKS_EOF\n'
+          } >> "${GITHUB_OUTPUT}"
+
       - name: Emit release annotations and summary
         id: emit-annotations
         shell: bash
@@ -260,6 +371,8 @@ jobs:
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          ASSET_NAMES: ${{ steps.upload-assets.outputs.asset-names }}
+          ASSET_LINKS: ${{ steps.upload-assets.outputs.asset-links }}
         run: |
           set -euo pipefail
 
@@ -288,4 +401,8 @@ jobs:
             printf "| **Floating Major Tag** | %s |\n" "${MAJOR_TAG}"
             printf "| **Release URL** | [%s](%s) |\n" "${RELEASE_URL}" "${RELEASE_URL}"
             printf "| **GitHub Action Run** | [Workflow Run #%s](%s) |\n" "${RUN_ID}" "${ACTION_URL}"
+            if [[ -n "${ASSET_NAMES}" ]]; then
+              printf "\n### Release Assets\n\n"
+              jq -r '.[] | "- [" + (.name | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")) + "](<" + .url + ">)"' <<<"${ASSET_LINKS}"
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"

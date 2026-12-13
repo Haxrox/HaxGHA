@@ -92,6 +92,7 @@ jobs:
     if: ${{ !cancelled() }}
     uses: $/.github/workflows/reuse-release.yml
     permissions:
+      actions: read
       contents: write
     with:
       version-prefix: ${{ needs.setup.outputs.version-prefix }}

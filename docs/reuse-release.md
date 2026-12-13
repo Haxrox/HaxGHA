@@ -52,6 +52,8 @@ jobs:
 | `version-separator` | `string` | No | `"-"` | Separator between `version-prefix` and `v`: `/`, `-`, or `_`. Ignored when `version-prefix` is empty. |
 | `ref` | `string` | No | `""` | Commit SHA, branch, or tag to release. Defaults to `${{ github.sha }}`. |
 | `generate-notes` | `boolean` | No | `true` | Whether GitHub auto-generates release notes. When `false`, uses `"Release <new-tag>"`. |
+| `artifact-names` | `string` | No | `[]` | JSON array of artifact names from this workflow run to attach (for example, `["linux-x64","windows-x64"]`). Every artifact must come from the commit being released. |
+| `artifact-digests` | `string` | No | `[]` | JSON array of SHA-256 artifact digests to attach. Accepts values with or without the `sha256:` prefix. Each digest must identify an artifact from the commit being released. |
 
 ## Outputs
 
@@ -72,8 +74,11 @@ The caller job must grant:
 
 ```yaml
 permissions:
+  actions: read
   contents: write
 ```
+
+When either artifact input is used, the reusable workflow looks up the selected artifacts in the calling workflow run, checks that they belong to the target commit, downloads them, and uploads their files to the GitHub Release. Missing, expired, ambiguous, or mismatched artifacts fail the release job. Artifact names and digests are JSON arrays because reusable workflow inputs are strings.
 
 ## Behavior
 
