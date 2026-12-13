@@ -99,8 +99,8 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.ref || github.sha }}
       - id: version
-        # See docs/release-version-calculate.md for action inputs and outputs.
-        uses: ./actions/release-version-calculate
+        # See docs/release-calculate-version.md for action inputs and outputs.
+        uses: ./actions/release-calculate-version
         with:
           bump: ${{ inputs.release_type }}
           version-prefix: ${{ needs.setup.outputs.version-prefix }}

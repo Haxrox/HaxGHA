@@ -1,8 +1,8 @@
 # Release Version Calculate
 
-The `release-version-calculate` composite action finds the highest existing semantic version tag with the configured prefix and calculates the next version. It only calculates and reports a version; it does not create tags or releases.
+The `release-calculate-version` composite action finds the highest existing semantic version tag with the configured prefix and calculates the next version. It only calculates and reports a version; it does not create tags or releases.
 
-**Action:** [`actions/release-version-calculate`](../actions/release-version-calculate/action.yml)
+**Action:** [`actions/release-calculate-version`](../actions/release-calculate-version/action.yml)
 
 ## Usage
 
@@ -13,7 +13,7 @@ Check out the repository with its tags available, then use the action. Its outpu
   with:
     fetch-depth: 0
 - id: version
-  uses: Haxrox/HaxGHA/actions/release-version-calculate@release-v1
+  uses: Haxrox/HaxGHA/actions/release-calculate-version@release-v1
   with:
     bump: patch
     version-prefix: my-tool

@@ -1,10 +1,10 @@
 # Reusable Release
 
-Creates an annotated tag and GitHub Release for a caller-supplied semantic version tag, force-updates the floating major tag, and attaches selected workflow artifacts. Calculate the tag separately with [`actions/release-version-calculate`](../actions/release-version-calculate/action.yml). This lets the caller update source files and push a commit before invoking the release workflow.
+Creates an annotated tag and GitHub Release for a caller-supplied semantic version tag, force-updates the floating major tag, and attaches selected workflow artifacts. Calculate the tag separately with [`actions/release-calculate-version`](../actions/release-calculate-version/action.yml). This lets the caller update source files and push a commit before invoking the release workflow.
 
 **Workflow file:** [`.github/workflows/reuse-release.yml`](../.github/workflows/reuse-release.yml)
 
-Related action guides: [calculate a release version](release-version-calculate.md) and [package release artifacts](release-artifact.md).
+Related action guides: [calculate a release version](release-calculate-version.md) and [package release artifacts](release-artifact.md).
 
 ## Usage
 
@@ -21,7 +21,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: version
-        uses: Haxrox/HaxGHA/actions/release-version-calculate@release-v1
+        uses: Haxrox/HaxGHA/actions/release-calculate-version@release-v1
         with:
           bump: patch
       # Optional: update source version files and push the resulting commit.

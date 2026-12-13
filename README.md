@@ -64,7 +64,7 @@ jobs:
 - `.github/workflows/ci-gate.yml` — Repository CI workflow calling `ci.yml` and `reuse-ci-gate.yml`.
 - `.github/workflows/release.yml` — Manual `workflow_dispatch` workflow for releasing `ci-gate` or `release` targets.
 - `.github/dependabot.yml` — Weekly Dependabot updates for `github-actions`.
-- `actions/release-version-calculate` — Composite action to calculate the next semantic version tag.
+- `actions/release-calculate-version` — Composite action to calculate the next semantic version tag.
 - `actions/` — Custom composite actions.
 
 ## License

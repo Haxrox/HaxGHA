@@ -1,5 +1,5 @@
 name: Reusable Release
-# Related action guides: docs/release-version-calculate.md and docs/release-artifact.md
+# Related action guides: docs/release-calculate-version.md and docs/release-artifact.md
 
 on:
   workflow_call:
